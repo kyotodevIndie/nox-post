@@ -1,10 +1,10 @@
 import type { FastifyInstance } from 'fastify'
 import { z } from 'zod'
 import { UUID_RE } from '../lib/db'
-import { AppError } from '../lib/errors'
+import { AppError, ProviderError } from '../lib/errors'
 import { requireTenant } from '../middlewares'
-import { enabledProviders } from '../providers'
-import { connectWithCredentials, startConnect } from '../services/channels'
+import { enabledProviders, getProvider } from '../providers'
+import { channelCtx, connectWithCredentials, freshCredentials, markNeedsReauth, startConnect } from '../services/channels'
 import { deleteMedia, saveMedia } from '../services/media'
 import { collectedMetrics } from '../services/metrics'
 import { cancelPost, createPost, createPostSchema, getPost, listPosts, retryPost, updatePost, updatePostSchema } from '../services/posts'
@@ -69,6 +69,30 @@ export default async function apiRoutes(app: FastifyInstance) {
     const row = (await app.db.query('SELECT * FROM channels WHERE id = $1 AND tenant_id = $2', [idParam(req.params), req.tenant.id])).rows[0]
     if (!row) throw new AppError(404, 'CHANNEL_NOT_FOUND', 'canal não encontrado')
     return { channel: channelView(row) }
+  })
+
+  /**
+   * TikTok: o que a conta permite agora (creator_info), para a tela de publicar. As regras do TikTok pedem mostrar o
+   * apelido, só as privacidades da lista, esconder comentário/dueto/costura desligados e recusar vídeo acima da duração.
+   */
+  app.get('/v1/channels/:id/tiktok-creator', async (req) => {
+    const row = (await app.db.query(`SELECT * FROM channels WHERE id = $1 AND tenant_id = $2 AND status <> 'disabled'`, [idParam(req.params), req.tenant.id])).rows[0]
+    if (!row) throw new AppError(404, 'CHANNEL_NOT_FOUND', 'canal não encontrado')
+    const provider = getProvider(row.network)
+    if (row.network !== 'tiktok' || !provider?.creatorInfo) throw new AppError(409, 'NOT_TIKTOK', 'o canal não é do TikTok')
+    if (row.status === 'needs_reauth') throw new AppError(409, 'CHANNEL_NEEDS_REAUTH', row.last_error ?? 'reconecte o canal do TikTok')
+    try {
+      const creds = await freshCredentials(app.db, row)
+      return { creator: await provider.creatorInfo(channelCtx(row), creds) }
+    } catch (e) {
+      if (!(e instanceof ProviderError)) throw e
+      if (e.kind === 'reauth') {
+        await markNeedsReauth(app.db, row, e.message)
+        throw new AppError(409, 'CHANNEL_NEEDS_REAUTH', e.message)
+      }
+      if (e.kind === 'transient') throw new AppError(503, 'NETWORK_UNAVAILABLE', e.message)
+      throw new AppError(502, 'NETWORK_ERROR', e.message)
+    }
   })
 
   app.patch('/v1/channels/:id', async (req) => {

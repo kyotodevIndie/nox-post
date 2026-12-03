@@ -76,6 +76,25 @@ const fakeCreds: Provider = {
   async publish(_c, creds) { return { status: 'published', remoteId: `T-${creds.accessToken}`, remoteUrl: null } },
 }
 
+// TikTok falso: só o OAuth e o creator_info (a rota da tela de publicar)
+const tk: { creator: any; fail: ProviderError | null; calls: string[] } = { creator: null, fail: null, calls: [] }
+const fakeTiktok: Provider = {
+  network: 'tiktok',
+  label: 'TikTok falso',
+  requiredEnv: [],
+  authUrl: ({ state: s }) => ({ url: `https://tiktok.test/auth?state=${s}` }),
+  async connect() {
+    return [{ externalId: 'tk1', name: 'Café no TikTok', username: 'cafe.estudio', credentials: { accessToken: 'tk-tok', refreshToken: 'tk-r' }, expiresAt: new Date(Date.now() + 86_400_000) }]
+  },
+  validate: () => null,
+  async publish() { return { status: 'published', remoteId: 'x', remoteUrl: null } },
+  async creatorInfo(_c, creds) {
+    tk.calls.push(creds.accessToken)
+    if (tk.fail) throw tk.fail
+    return tk.creator
+  },
+}
+
 let pool: pg.Pool
 let app: Awaited<ReturnType<typeof buildApp>>
 let apiKey: string
@@ -87,7 +106,7 @@ beforeAll(async () => {
   process.env.SECRETS_KEY ??= 'test-0123456789abcdef0123456789abcdef'
   process.env.PUBLIC_URL = 'https://api.test'
   process.env.MEDIA_DIR = mkdtempSync(join(tmpdir(), 'nox-post-media-'))
-  setProviders([fake, fakeCreds])
+  setProviders([fake, fakeCreds, fakeTiktok])
   pool = new pg.Pool({ connectionString: process.env.DATABASE_URL })
   app = await buildApp({ pool, logger: false })
 })
@@ -421,5 +440,56 @@ describe('métricas dos posts publicados', () => {
     expect((await rows(id))[2]).toMatchObject({ window: '30d', status: 'missed' })
     // missed não vira evento: só o retrato que deu certo
     expect((await metricEvents()).map((e) => [e.window, e.status])).toEqual([['1d', 'ok']])
+  })
+})
+
+describe('TikTok: creator_info para a tela de publicar', () => {
+  const connectTiktok = async () => {
+    const start = await app.inject({ method: 'POST', url: '/v1/channels/connect', headers: auth(), payload: { network: 'tiktok', ref: 'persona-1' } })
+    const st = new URL(start.json().url).searchParams.get('state')!
+    await app.inject({ method: 'GET', url: `/oauth/tiktok/callback?code=abc&state=${st}` })
+    return (await app.inject({ method: 'GET', url: '/v1/channels?network=tiktok', headers: auth() })).json().channels[0].id as string
+  }
+  const creator = {
+    nickname: 'Café Estúdio', username: 'cafe.estudio', avatarUrl: null, privacyLevelOptions: ['SELF_ONLY'],
+    commentDisabled: false, duetDisabled: true, stitchDisabled: false, maxVideoPostDurationSec: 300,
+  }
+  beforeEach(() => Object.assign(tk, { creator, fail: null, calls: [] }))
+
+  it('devolve o que a conta permite, com o token do canal', async () => {
+    const id = await connectTiktok()
+    const r = await app.inject({ method: 'GET', url: `/v1/channels/${id}/tiktok-creator`, headers: auth() })
+    expect(r.statusCode, r.body).toBe(200)
+    expect(r.json()).toEqual({ creator })
+    expect(tk.calls).toEqual(['tk-tok'])
+  })
+
+  it('canal de outra rede, de outro tenant ou desconectado: não chama o TikTok', async () => {
+    await connect()
+    const fb = (await app.inject({ method: 'GET', url: '/v1/channels?network=facebook', headers: auth() })).json().channels[0].id
+    expect((await app.inject({ method: 'GET', url: `/v1/channels/${fb}/tiktok-creator`, headers: auth() })).json().error.code).toBe('NOT_TIKTOK')
+    const id = await connectTiktok()
+    const other = (await app.inject({ method: 'POST', url: '/admin/tenants', headers: { authorization: `Bearer ${ADMIN}` }, payload: { name: 'Outro' } })).json().apiKey
+    expect((await app.inject({ method: 'GET', url: `/v1/channels/${id}/tiktok-creator`, headers: { authorization: `Bearer ${other}` } })).statusCode).toBe(404)
+    await app.inject({ method: 'DELETE', url: `/v1/channels/${id}`, headers: auth() })
+    expect((await app.inject({ method: 'GET', url: `/v1/channels/${id}/tiktok-creator`, headers: auth() })).statusCode).toBe(404)
+    expect(tk.calls).toEqual([])
+  })
+
+  it('token recusado: o canal pede reconexão; TikTok fora do ar dá 503; recusa da rede dá 502', async () => {
+    const id = await connectTiktok()
+    const get = () => app.inject({ method: 'GET', url: `/v1/channels/${id}/tiktok-creator`, headers: auth() })
+    tk.fail = new ProviderError('transient', 'tiktok: creator_info: HTTP 503')
+    expect([(await get()).statusCode, (await get()).json().error.code]).toEqual([503, 'NETWORK_UNAVAILABLE'])
+    tk.fail = new ProviderError('fatal', 'tiktok: creator_info (banned)')
+    expect((await get()).json().error).toEqual({ code: 'NETWORK_ERROR', message: 'tiktok: creator_info (banned)' })
+    tk.fail = new ProviderError('reauth', 'token do TikTok inválido, reconecte o canal')
+    expect((await get()).json().error.code).toBe('CHANNEL_NEEDS_REAUTH')
+    const ch = (await app.inject({ method: 'GET', url: `/v1/channels/${id}`, headers: auth() })).json().channel
+    expect(ch.status).toBe('needs_reauth')
+    const calls = tk.calls.length
+    expect((await get()).json().error.code).toBe('CHANNEL_NEEDS_REAUTH')
+    expect(tk.calls.length).toBe(calls)
+    expect((await pool.query(`SELECT type FROM outbound_events WHERE type = 'channel.needs_reauth'`)).rowCount).toBe(1)
   })
 })
