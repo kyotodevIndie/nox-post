@@ -226,6 +226,17 @@ O OAuth do Instagram pede `instagram_manage_insights`, mas a conexão não exige
 | `channel.needs_reauth` | `{ channel, reason }` |
 | `post.published` | `{ post }` |
 | `post.failed` | `{ post, reason: fatal \| reauth \| transient \| internal, detail }` |
+| `post.metrics` | `{ postId, externalRef, window: 1d \| 7d \| 30d, status: ok \| needs_scope \| unavailable, metrics, collectedAt }` |
+
+`post.metrics` sai uma vez por retrato coletado (veja Métricas na seção 4). `metrics` vem `null` quando `status` não é
+`ok`. Post apagado na rede gera um evento `unavailable` para cada retrato que ainda faltava.
+
+```json
+{ "id": "uuid", "type": "post.metrics", "occurredAt": "...", "data": {
+  "postId": "uuid", "externalRef": "post-981", "window": "7d", "status": "ok",
+  "metrics": { "views": 1200, "reach": 900, "likes": 80, "comments": 7, "saved": 12, "shares": 3, "totalInteractions": 102 },
+  "collectedAt": "..." } }
+```
 
 Verifique a assinatura sobre o corpo cru, rejeite timestamp fora de ±5 min, trate duplicatas pelo `X-Nox-Event-Id`
 e responda 2xx em até 10 s. Falhou: nova tentativa com espera de 30 s, 1 min, 2 min... até 6 h, 12 tentativas.

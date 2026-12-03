@@ -298,6 +298,7 @@ describe('métricas dos posts publicados', () => {
   /** Faz a hora do retrato chegar (ou passar `late` dias do prazo). */
   const dueNow = (id: string, window: string, late = 0) =>
     pool.query(`UPDATE post_metrics SET due_at = now() - make_interval(days => $3), next_attempt_at = now() - interval '1 second' WHERE post_id = $1 AND "window" = $2`, [id, window, late])
+  const metricEvents = async () => (await pool.query(`SELECT payload FROM outbound_events WHERE type = 'post.metrics' ORDER BY created_at, array_position(ARRAY['1d', '7d', '30d'], payload->'data'->>'window')`)).rows.map((r) => r.payload.data)
   const metricsOf = (id: string, key = apiKey) => app.inject({ method: 'GET', url: `/v1/posts/${id}/metrics`, headers: { authorization: `Bearer ${key}` } })
 
   it('post publicado ganha os retratos de 1, 7 e 30 dias; story não ganha', async () => {
@@ -318,6 +319,13 @@ describe('métricas dos posts publicados', () => {
     expect(state.metricsCalls).toEqual(['R1'])
     let r = (await metricsOf(id)).json()
     expect(r.metrics).toEqual([{ window: '1d', status: 'ok', ...NUMBERS, collectedAt: expect.any(String) }])
+    // webhook post.metrics: um evento por retrato, entregue assinado
+    expect(await metricEvents()).toEqual([{ postId: id, externalRef: null, window: '1d', status: 'ok', metrics: NUMBERS, collectedAt: expect.any(String) }])
+    const sent: any[] = []
+    await deliverDue(pool as any, { fetch: async (url, init) => { sent.push({ url, ...init }); return { status: 200, ok: true } } })
+    const hook = sent.find((x) => JSON.parse(x.body).type === 'post.metrics')
+    expect(hook.headers['X-Nox-Signature']).toBe(signWebhook(webhookSecret, hook.headers['X-Nox-Timestamp'], hook.body))
+    expect(JSON.parse(hook.body).data).toMatchObject({ postId: id, window: '1d', metrics: { reach: 80 } })
     state.metrics = () => ({ status: 'ok', metrics: { ...NUMBERS, reach: 500 } })
     await dueNow(id, '7d')
     await dueNow(id, '30d')
@@ -328,6 +336,7 @@ describe('métricas dos posts publicados', () => {
     state.metricsCalls = []
     await collectMetrics(pool as any, log)
     expect(state.metricsCalls).toEqual([])
+    expect((await metricEvents()).map((e) => [e.window, e.metrics.reach])).toEqual([['1d', 80], ['7d', 500], ['30d', 500]])
     // outro tenant não vê
     const other = (await app.inject({ method: 'POST', url: '/admin/tenants', headers: { authorization: `Bearer ${ADMIN}` }, payload: { name: 'Outro app' } })).json()
     expect((await metricsOf(id, other.apiKey)).statusCode).toBe(404)
@@ -340,6 +349,7 @@ describe('métricas dos posts publicados', () => {
     await collectMetrics(pool as any, log)
     expect((await rows(id)).map((r) => [r.window, r.status])).toEqual([['1d', 'needs_scope'], ['7d', 'pending'], ['30d', 'pending']])
     expect((await metricsOf(id)).json().metrics).toMatchObject([{ window: '1d', status: 'needs_scope', reach: null }])
+    expect(await metricEvents()).toEqual([{ postId: id, externalRef: null, window: '1d', status: 'needs_scope', metrics: null, collectedAt: expect.any(String) }])
     // reconectou: o próximo retrato chega
     state.metrics = () => ({ status: 'ok', metrics: NUMBERS })
     await dueNow(id, '7d')
@@ -353,6 +363,7 @@ describe('métricas dos posts publicados', () => {
     await dueNow(id, '1d')
     await collectMetrics(pool as any, log)
     expect((await rows(id)).map((r) => r.status)).toEqual(['unavailable', 'unavailable', 'unavailable'])
+    expect((await metricEvents()).map((e) => [e.window, e.status, e.metrics])).toEqual([['1d', 'unavailable', null], ['7d', 'unavailable', null], ['30d', 'unavailable', null]])
     await dueNow(id, '7d')
     await dueNow(id, '30d')
     state.metricsCalls = []
@@ -390,5 +401,7 @@ describe('métricas dos posts publicados', () => {
     expect(await collectMetrics(pool as any, log)).toBe(0)
     expect(state.metricsCalls).toEqual([])
     expect((await rows(id))[2]).toMatchObject({ window: '30d', status: 'missed' })
+    // missed não vira evento: só o retrato que deu certo
+    expect((await metricEvents()).map((e) => [e.window, e.status])).toEqual([['1d', 'ok']])
   })
 })

@@ -3,6 +3,7 @@ import { ProviderError } from '../lib/errors'
 import { getProvider } from '../providers'
 import type { MetricsOutcome, Provider } from '../providers/types'
 import { channelCtx, freshCredentials } from './channels'
+import { emit } from './events'
 
 // Métricas dos posts publicados: três retratos por post, 1, 7 e 30 dias depois de publicado. Nada de coleta contínua.
 // - O retrato é agendado quando o post sai publicado (só redes com `metrics` e posts `measurable`).
@@ -24,6 +25,8 @@ export const GRACE_DAYS = 2
 
 type Log = { warn: (...a: any[]) => void }
 
+const ORDER: Record<string, number> = { '1d': 0, '7d': 1, '30d': 2 }
+
 /** O post ganha retratos de métricas nesta rede? */
 export const isMeasured = (provider: Provider | undefined, post: { settings: Record<string, any> }) =>
   !!provider?.metrics && (provider.measurable?.(post) ?? true)
@@ -40,30 +43,48 @@ export async function scheduleMetrics(db: Db, post: { id: string; tenant_id: str
   }
 }
 
-/** Grava o resultado de um retrato. Post apagado leva junto os retratos ainda pendentes do mesmo post. */
+/** Corpo do evento `post.metrics`: um por retrato gravado. */
+export const metricsEvent = (r: any, externalRef: string | null) => ({
+  postId: r.post_id, externalRef, window: r.window as MetricsWindow, status: r.status as 'ok' | 'unavailable' | 'needs_scope',
+  metrics: r.status === 'ok'
+    ? { views: r.views, reach: r.reach, likes: r.likes, comments: r.comments, saved: r.saved, shares: r.shares, totalInteractions: r.total_interactions }
+    : null,
+  collectedAt: r.collected_at,
+})
+
+/**
+ * Grava o resultado de um retrato e emite `post.metrics` na mesma transação (um evento por retrato que mudou).
+ * Post apagado leva junto os retratos ainda pendentes do mesmo post.
+ */
 async function settle(pool: Pool, row: any, outcome: MetricsOutcome) {
   const c = await pool.connect()
   try {
     await c.query('BEGIN')
+    let changed: any[]
     if (outcome.status === 'ok') {
       const m = outcome.metrics
-      await c.query(
+      changed = (await c.query(
         `UPDATE post_metrics SET status = 'ok', views = $3, reach = $4, likes = $5, comments = $6, saved = $7, shares = $8,
                 total_interactions = $9, collected_at = now(), last_error = NULL
-          WHERE post_id = $1 AND "window" = $2`,
+          WHERE post_id = $1 AND "window" = $2 AND status = 'pending' RETURNING *`,
         [row.post_id, row.window, m.views, m.reach, m.likes, m.comments, m.saved, m.shares, m.totalInteractions],
-      )
+      )).rows
     } else if (outcome.status === 'unavailable') {
-      await c.query(
+      changed = (await c.query(
         `UPDATE post_metrics SET status = 'unavailable', collected_at = now(), last_error = NULL
-          WHERE post_id = $1 AND ("window" = $2 OR status = 'pending')`,
-        [row.post_id, row.window],
-      )
+          WHERE post_id = $1 AND status = 'pending' RETURNING *`,
+        [row.post_id],
+      )).rows
     } else {
-      await c.query(
-        `UPDATE post_metrics SET status = 'needs_scope', collected_at = now(), last_error = NULL WHERE post_id = $1 AND "window" = $2`,
+      changed = (await c.query(
+        `UPDATE post_metrics SET status = 'needs_scope', collected_at = now(), last_error = NULL
+          WHERE post_id = $1 AND "window" = $2 AND status = 'pending' RETURNING *`,
         [row.post_id, row.window],
-      )
+      )).rows
+    }
+    if (changed.length) {
+      const ref = (await c.query('SELECT external_ref FROM posts WHERE id = $1', [row.post_id])).rows[0]?.external_ref ?? null
+      for (const r of changed.sort((a, b) => ORDER[a.window]! - ORDER[b.window]!)) await emit(c, r.tenant_id, 'post.metrics', metricsEvent(r, ref))
     }
     await c.query('COMMIT')
   } catch (e) {
@@ -116,8 +137,6 @@ export async function collectMetrics(pool: Pool, log: Log, limit = 10): Promise<
   }
   return due.length
 }
-
-const ORDER: Record<string, number> = { '1d': 0, '7d': 1, '30d': 2 }
 
 /** Formato público de um retrato. */
 export const metricsView = (r: any) => ({
