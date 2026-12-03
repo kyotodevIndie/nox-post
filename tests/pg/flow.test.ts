@@ -299,7 +299,8 @@ describe('métricas dos posts publicados', () => {
   /** Faz a hora do retrato chegar (ou passar `late` dias do prazo). */
   const dueNow = (id: string, window: string, late = 0) =>
     pool.query(`UPDATE post_metrics SET due_at = now() - make_interval(days => $3), next_attempt_at = now() - interval '1 second' WHERE post_id = $1 AND "window" = $2`, [id, window, late])
-  const metricEvents = async () => (await pool.query(`SELECT payload FROM outbound_events WHERE type = 'post.metrics' ORDER BY created_at, array_position(ARRAY['1d', '7d', '30d'], payload->'data'->>'window')`)).rows.map((r) => r.payload.data)
+  // ordenado pela janela: o worker não garante a ordem entre retratos que vencem juntos
+  const metricEvents = async () => (await pool.query(`SELECT payload FROM outbound_events WHERE type = 'post.metrics' ORDER BY array_position(ARRAY['1d', '7d', '30d'], payload->'data'->>'window')`)).rows.map((r) => r.payload.data)
   const metricsOf = (id: string, key = apiKey) => app.inject({ method: 'GET', url: `/v1/posts/${id}/metrics`, headers: { authorization: `Bearer ${key}` } })
 
   it('post publicado ganha os retratos de 1, 7 e 30 dias; story não ganha', async () => {
