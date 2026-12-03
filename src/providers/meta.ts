@@ -83,8 +83,12 @@ export function metaAuthUrl(p: { state: string; redirectUri: string; scopes: str
   return { url: url.toString() }
 }
 
-/** Troca o code por token curto, depois por token longo (~60 dias), e confere as permissões concedidas. */
-export async function metaLongLivedToken(p: { code: string; redirectUri: string; scopes: string[]; label: string }): Promise<string> {
+/**
+ * Troca o code por token curto, depois por token longo (~60 dias), e confere as permissões concedidas.
+ * `scopes` são as obrigatórias; as opcionais (pedidas na tela, mas sem travar a conexão) não entram aqui.
+ * Devolve o token e a lista do que foi concedido.
+ */
+export async function metaLongLivedToken(p: { code: string; redirectUri: string; scopes: string[]; label: string }): Promise<{ token: string; granted: string[] }> {
   const short = await pjson(`${GRAPH}/oauth/access_token?` + form({
     client_id: env('FACEBOOK_APP_ID'), client_secret: env('FACEBOOK_APP_SECRET'), redirect_uri: p.redirectUri, code: p.code,
   }), { label: `${p.label}: trocar code` })
@@ -93,8 +97,9 @@ export async function metaLongLivedToken(p: { code: string; redirectUri: string;
     fb_exchange_token: short.access_token,
   }), { label: `${p.label}: token longo` })
   const perms = await pjson(`${GRAPH}/me/permissions?access_token=${long.access_token}`, { label: `${p.label}: permissões` })
-  requireScopes(p.scopes, (perms.data ?? []).filter((d: any) => d.status === 'granted').map((d: any) => d.permission), p.label)
-  return long.access_token
+  const granted: string[] = (perms.data ?? []).filter((d: any) => d.status === 'granted').map((d: any) => String(d.permission))
+  requireScopes(p.scopes, granted, p.label)
+  return { token: long.access_token, granted }
 }
 
 /**

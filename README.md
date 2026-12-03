@@ -8,7 +8,10 @@
 # nox-post
 
 API que publica e agenda posts no **Instagram, Facebook, LinkedIn (perfil e página), YouTube, TikTok, X, Threads,
-Pinterest, Reddit, Google Business Profile, Dribbble, Tumblr, Slack, Discord, Telegram, Mastodon, Bluesky, Lemmy,
+Pinterest, Reddit, Google Business Profile, Dribbble, Tumblr, Slack, Métricas dos posts do Instagram: `IG_INSIGHTS_ENABLED=true`, só depois que o app da Meta tiver
+`instagram_manage_insights` (desligada por padrão; veja [docs/API.md](docs/API.md)).
+
+Discord, Telegram, Mastodon, Bluesky, Lemmy,
 Farcaster, Nostr, VK, Kick, Twitch, DEV, Medium, Hashnode e WordPress**. É só a API: os apps conectam os canais dos
 clientes e mandam os posts por aqui.
 

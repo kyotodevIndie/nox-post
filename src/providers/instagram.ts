@@ -5,10 +5,51 @@ import { ProviderError } from '../lib/errors'
 import { pjson } from './http'
 import { isVideo } from './media'
 import { GRAPH, INSTAGRAM_RULES, classifyWith, metaAuthUrl, metaLongLivedToken, metaPages } from './meta'
-import type { ChannelCtx, Credentials, Provider, PublishOutcome } from './types'
+import type { ChannelCtx, Credentials, MetricsOutcome, PostMetrics, Provider, PublishOutcome } from './types'
 
 const SCOPES = ['instagram_basic', 'pages_show_list', 'pages_read_engagement', 'business_management', 'instagram_content_publish']
+/** Pedido na tela do OAuth, mas não exigido: sem ele o canal publica e só as métricas respondem needs_scope. */
+export const INSIGHTS_SCOPE = 'instagram_manage_insights'
+/**
+ * Chave das métricas (IG_INSIGHTS_ENABLED, desligada por padrão): o escopo depende de aprovação no app da Meta.
+ * Desligada, o OAuth não o pede e nenhum retrato é agendado nem lido.
+ */
+export const insightsEnabled = () => ['1', 'true'].includes(process.env.IG_INSIGHTS_ENABLED ?? '')
 const classify = classifyWith(INSTAGRAM_RULES)
+
+// Métricas do post (Instagram Media Insights). impressions e plays saíram da API em 2025; views tomou o lugar.
+const METRICS = ['views', 'reach', 'likes', 'comments', 'saved', 'shares', 'total_interactions'] as const
+const METRIC_KEY: Record<(typeof METRICS)[number], keyof PostMetrics> = {
+  views: 'views', reach: 'reach', likes: 'likes', comments: 'comments', saved: 'saved', shares: 'shares', total_interactions: 'totalInteractions',
+}
+
+/** Lê a resposta do /insights: cada métrica vem em values[0].value ou em total_value.value. */
+export function parseInsights(r: any): PostMetrics {
+  const out: PostMetrics = { views: null, reach: null, likes: null, comments: null, saved: null, shares: null, totalInteractions: null }
+  for (const d of r?.data ?? []) {
+    const key = METRIC_KEY[d?.name as (typeof METRICS)[number]]
+    if (!key) continue
+    const v = d.total_value?.value ?? d.values?.[0]?.value
+    out[key] = typeof v === 'number' && Number.isFinite(v) ? Math.round(v) : null
+  }
+  return out
+}
+
+/**
+ * Erro da Graph que tem resposta definitiva para as métricas:
+ * - (#10) ou (#200): falta a permissão de métricas → needs_scope;
+ * - (#100) com subcódigo 33 ou "does not exist"/"not support": o post sumiu ou não é medido → unavailable.
+ * O resto (token, limite de chamadas, rede fora) volta null e o erro segue para o worker tentar de novo.
+ */
+export function insightsVerdict(e: unknown): 'needs_scope' | 'unavailable' | null {
+  if (!(e instanceof ProviderError) || !e.detail) return null
+  let err: any
+  try { err = JSON.parse(e.detail)?.error } catch { return null }
+  if (!err) return null
+  if (err.code === 10 || err.code === 200) return 'needs_scope'
+  if (err.code === 100 && (err.error_subcode === 33 || /does not exist|not support/i.test(String(err.message ?? '')))) return 'unavailable'
+  return null
+}
 
 interface Pending {
   postType: 'single' | 'carousel' | 'stories'
@@ -48,10 +89,11 @@ export const instagram: Provider = {
   label: 'Instagram (via Página do Facebook)',
   requiredEnv: ['FACEBOOK_APP_ID', 'FACEBOOK_APP_SECRET'],
 
-  authUrl: ({ state, redirectUri }) => metaAuthUrl({ state, redirectUri, scopes: SCOPES }),
+  authUrl: ({ state, redirectUri }) => metaAuthUrl({ state, redirectUri, scopes: insightsEnabled() ? [...SCOPES, INSIGHTS_SCOPE] : SCOPES }),
 
   async connect({ code, redirectUri }) {
-    const userToken = await metaLongLivedToken({ code, redirectUri, scopes: SCOPES, label: 'instagram' })
+    // só as de publicar são exigidas; a de métricas é opcional (fica registrada em meta.scopes)
+    const { token: userToken, granted } = await metaLongLivedToken({ code, redirectUri, scopes: SCOPES, label: 'instagram' })
     const pages = (await metaPages(userToken, 'id,name,access_token,instagram_business_account')).filter((p) => p.instagram_business_account)
     if (!pages.length) throw new ProviderError('fatal', 'instagram: nenhuma conta Profissional ligada a uma página autorizada foi encontrada')
     const out = []
@@ -61,7 +103,7 @@ export const instagram: Provider = {
       })
       out.push({
         externalId: String(ig.id), name: ig.name || ig.username, username: ig.username, picture: ig.profile_picture_url,
-        credentials: { accessToken: p.access_token }, expiresAt: null, meta: { pageId: String(p.id) },
+        credentials: { accessToken: p.access_token }, expiresAt: null, meta: { pageId: String(p.id), scopes: granted },
       })
     }
     return out
@@ -133,5 +175,26 @@ export const instagram: Provider = {
 
     const mediaId = await mediaPublish(channel, token, p.containers[0])
     return { status: 'published', remoteId: mediaId, remoteUrl: await permalink(mediaId, token, channel) }
+  },
+
+  metricsEnabled: insightsEnabled,
+
+  // story some em 24 h: fica fora das métricas
+  measurable: (post) => post.settings?.post_type !== 'story',
+
+  async metrics(channel: ChannelCtx, creds: Credentials, post): Promise<MetricsOutcome> {
+    // canal conectado depois da mudança sabe o que foi concedido; o de antes (sem meta.scopes) descobre pela resposta
+    const scopes = channel.meta?.scopes
+    if (Array.isArray(scopes) && !scopes.includes(INSIGHTS_SCOPE)) return { status: 'needs_scope' }
+    const q = new URLSearchParams({ metric: METRICS.join(','), access_token: creds.accessToken })
+    try {
+      // sem retentativa aqui: quem tenta de novo é o laço de métricas, na volta seguinte
+      const r = await pjson(`${GRAPH}/${encodeURIComponent(post.remoteId)}/insights?${q}`, { label: 'instagram: métricas', retries: 0 })
+      return { status: 'ok', metrics: parseInsights(r) }
+    } catch (e) {
+      const verdict = insightsVerdict(e)
+      if (verdict) return { status: verdict }
+      throw e
+    }
   },
 }

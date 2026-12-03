@@ -4,6 +4,7 @@ import { getProvider } from '../providers'
 import type { PublishOutcome } from '../providers/types'
 import { channelCtx, freshCredentials } from './channels'
 import { emit } from './events'
+import { isMeasured, scheduleMetrics } from './metrics'
 import { postView } from './views'
 
 // Worker de publicação. Faz o papel do workflow de post do Postiz (Temporal), só com o Postgres:
@@ -20,7 +21,8 @@ export const STUCK_MIN = 120
 
 type Log = { warn: (...a: any[]) => void; info?: (...a: any[]) => void }
 
-async function finish(pool: Pool, post: any, outcome: PublishOutcome) {
+/** `measured`: a rede lê métricas deste post; publicado, ele ganha os retratos de 1, 7 e 30 dias. */
+async function finish(pool: Pool, post: any, outcome: PublishOutcome, measured = false) {
   const c = await pool.connect()
   try {
     await c.query('BEGIN')
@@ -31,6 +33,7 @@ async function finish(pool: Pool, post: any, outcome: PublishOutcome) {
         [post.id, outcome.remoteId, outcome.remoteUrl],
       )).rows[0]
       await emit(c, post.tenant_id, 'post.published', { post: postView(row) })
+      if (measured && row.remote_id) await scheduleMetrics(c, row)
     } else {
       await c.query(
         `UPDATE posts SET status = 'processing', pending_data = $2, checks = checks + 1,
@@ -100,7 +103,7 @@ export async function publishDue(pool: Pool, log: Log, limit = 5): Promise<numbe
       const input = { text: post.text, media: post.media, settings: post.settings }
       const outcome = await withCredentials(pool, channel, (creds) => provider.publish(channelCtx(channel), creds, input))
       if (outcome.status === 'processing' && !provider.check) throw new ProviderError('fatal', `${provider.network}: processing sem check`)
-      await finish(pool, post, outcome)
+      await finish(pool, post, outcome, isMeasured(provider, post))
     } catch (err) {
       log.warn({ err: err instanceof ProviderError ? { kind: err.kind, message: err.message } : err, post: post.id }, 'publicação falhou')
       await fail(pool, post, err)
@@ -124,7 +127,7 @@ export async function checkProcessing(pool: Pool, log: Log, limit = 10): Promise
       const provider = getProvider(channel?.network)
       if (!channel || !provider?.check) throw new ProviderError('fatal', 'canal ou rede indisponível')
       const outcome = await withCredentials(pool, channel, (creds) => provider.check!(channelCtx(channel), creds, post.pending_data))
-      await finish(pool, post, outcome)
+      await finish(pool, post, outcome, isMeasured(provider, post))
     } catch (err) {
       log.warn({ err: err instanceof ProviderError ? { kind: err.kind, message: err.message } : err, post: post.id }, 'checagem falhou')
       await fail(pool, post, err)
