@@ -91,6 +91,15 @@ export const tiktok: Provider = {
     return toCreds(tok)
   },
 
+  async revoke(creds) {
+    const r = await pjson(`${API}/oauth/revoke/`, {
+      method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, classify, label: 'tiktok: revogar acesso',
+      retries: 0, signal: AbortSignal.timeout(10_000),
+      body: form({ client_key: env('TIKTOK_CLIENT_KEY'), client_secret: env('TIKTOK_CLIENT_SECRET'), token: creds.accessToken }),
+    })
+    if (r?.error) throw new ProviderError('fatal', `tiktok: revogação recusada (${r.error_description ?? r.error})`)
+  },
+
   validate(post) {
     if (post.media.length !== 1 || !isVideo(post.media[0])) return 'TikTok: precisa de exatamente um vídeo'
     if (post.text.length > 2200) return 'TikTok: legenda passa de 2.200 caracteres'
