@@ -4,7 +4,7 @@ import { UUID_RE } from '../lib/db'
 import { AppError, ProviderError } from '../lib/errors'
 import { requireTenant } from '../middlewares'
 import { enabledProviders, getProvider } from '../providers'
-import { channelCtx, connectWithCredentials, freshCredentials, markNeedsReauth, startConnect } from '../services/channels'
+import { channelCtx, connectWithCredentials, freshCredentials, markNeedsReauth, revokeAccess, startConnect } from '../services/channels'
 import { deleteMedia, saveMedia } from '../services/media'
 import { collectedMetrics } from '../services/metrics'
 import { cancelPost, createPost, createPostSchema, getPost, listPosts, retryPost, updatePost, updatePostSchema } from '../services/posts'
@@ -103,15 +103,18 @@ export default async function apiRoutes(app: FastifyInstance) {
     return { channel: channelView(row) }
   })
 
-  /** Desconecta: apaga as credenciais e cancela os posts agendados do canal. */
+  /** Desconecta: revoga o acesso na rede (se ela permitir), apaga as credenciais e cancela os posts agendados do canal. */
   app.delete('/v1/channels/:id', async (req) => {
     const id = idParam(req.params)
+    const current = (await app.db.query('SELECT * FROM channels WHERE id = $1 AND tenant_id = $2', [id, req.tenant.id])).rows[0]
+    if (!current) throw new AppError(404, 'CHANNEL_NOT_FOUND', 'canal não encontrado')
+    const revoked = await revokeAccess(app.db, current, (m) => req.log.warn(m))
     const row = (await app.db.query(
       `UPDATE channels SET status = 'disabled', credentials_enc = 'v0', expires_at = NULL, updated_at = now()
         WHERE id = $1 AND tenant_id = $2 RETURNING *`, [id, req.tenant.id])).rows[0]
     if (!row) throw new AppError(404, 'CHANNEL_NOT_FOUND', 'canal não encontrado')
     const cancelled = (await app.db.query(`UPDATE posts SET status = 'cancelled', updated_at = now() WHERE channel_id = $1 AND status = 'scheduled'`, [id])).rowCount
-    return { channel: channelView(row), cancelledPosts: cancelled }
+    return { channel: channelView(row), cancelledPosts: cancelled, revoked }
   })
 
   // ---- mídia: PUT /v1/media?filename=video.mp4 com o arquivo cru no corpo

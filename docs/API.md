@@ -91,7 +91,7 @@ para uma rede de OAuth dá `400 OAUTH_REQUIRED`; chamar sem `credentials` uma re
 | `GET /v1/channels?network=&ref=&status=` | lista (sem os desconectados) |
 | `GET /v1/channels/:id` | um canal |
 | `PATCH /v1/channels/:id` `{ "ref": "..." }` | troca o ref |
-| `DELETE /v1/channels/:id` | desconecta: apaga os tokens e cancela os posts agendados |
+| `DELETE /v1/channels/:id` | desconecta: revoga o acesso na rede (hoje só o TikTok), apaga os tokens e cancela os posts agendados. `revoked` diz se a rede confirmou a revogação; se não, os tokens são apagados mesmo assim |
 | `GET /v1/channels/:id/tiktok-creator` | só TikTok: o que a conta permite agora (`creator_info`), para a tela de publicar |
 
 ```json

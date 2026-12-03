@@ -102,6 +102,11 @@ export interface Provider {
   connectWith?(input: Record<string, string>): Promise<ConnectedAccount[]>
   /** Renova o access token. Sem implementação = o canal precisa ser reconectado quando vencer. */
   refresh?(creds: Credentials, channel: ChannelCtx): Promise<{ credentials: Credentials; expiresAt: Date | null }>
+  /**
+   * Opcional: revoga na rede a autorização dada ao app (ao desconectar o canal). Uma tentativa só; falha lança, e quem
+   * chama apaga o token mesmo assim.
+   */
+  revoke?(creds: Credentials): Promise<void>
   /** Valida o post antes de aceitar (mensagem de erro em português) ou null se estiver ok. */
   validate(post: PostInput): string | null
   publish(channel: ChannelCtx, creds: Credentials, post: PostInput): Promise<PublishOutcome>

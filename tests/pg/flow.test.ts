@@ -77,7 +77,7 @@ const fakeCreds: Provider = {
 }
 
 // TikTok falso: só o OAuth e o creator_info (a rota da tela de publicar)
-const tk: { creator: any; fail: ProviderError | null; calls: string[] } = { creator: null, fail: null, calls: [] }
+const tk: { creator: any; fail: ProviderError | null; calls: string[]; revoked: string[]; revokeFails: boolean } = { creator: null, fail: null, calls: [], revoked: [], revokeFails: false }
 const fakeTiktok: Provider = {
   network: 'tiktok',
   label: 'TikTok falso',
@@ -85,6 +85,11 @@ const fakeTiktok: Provider = {
   authUrl: ({ state: s }) => ({ url: `https://tiktok.test/auth?state=${s}` }),
   async connect() {
     return [{ externalId: 'tk1', name: 'Café no TikTok', username: 'cafe.estudio', credentials: { accessToken: 'tk-tok', refreshToken: 'tk-r' }, expiresAt: new Date(Date.now() + 86_400_000) }]
+  },
+  async refresh(creds) { return { credentials: { ...creds, accessToken: 'tk-novo' }, expiresAt: new Date(Date.now() + 86_400_000) } },
+  async revoke(creds) {
+    if (tk.revokeFails) throw new ProviderError('transient', 'tiktok: revogar acesso: HTTP 503')
+    tk.revoked.push(creds.accessToken)
   },
   validate: () => null,
   async publish() { return { status: 'published', remoteId: 'x', remoteUrl: null } },
@@ -491,5 +496,57 @@ describe('TikTok: creator_info para a tela de publicar', () => {
     expect((await get()).json().error.code).toBe('CHANNEL_NEEDS_REAUTH')
     expect(tk.calls.length).toBe(calls)
     expect((await pool.query(`SELECT type FROM outbound_events WHERE type = 'channel.needs_reauth'`)).rowCount).toBe(1)
+  })
+})
+
+describe('desconectar canal', () => {
+  beforeEach(() => Object.assign(tk, { revoked: [], revokeFails: false, fail: null }))
+  const connectTiktok = async () => {
+    const start = await app.inject({ method: 'POST', url: '/v1/channels/connect', headers: auth(), payload: { network: 'tiktok', ref: 'persona-1' } })
+    const st = new URL(start.json().url).searchParams.get('state')!
+    await app.inject({ method: 'GET', url: `/oauth/tiktok/callback?code=abc&state=${st}` })
+    return (await app.inject({ method: 'GET', url: '/v1/channels?network=tiktok', headers: auth() })).json().channels[0].id as string
+  }
+  const remove = (id: string, headers = auth()) => app.inject({ method: 'DELETE', url: `/v1/channels/${id}`, headers })
+  const stored = async (id: string) => (await pool.query('SELECT status, credentials_enc FROM channels WHERE id = $1', [id])).rows[0]
+  const otherTenant = async () => (await app.inject({ method: 'POST', url: '/admin/tenants', headers: { authorization: `Bearer ${ADMIN}` }, payload: { name: 'Outro' } })).json().apiKey as string
+
+  it('revoga na rede, apaga o token e cancela o agendado; repetir não revoga de novo', async () => {
+    const id = await connectTiktok()
+    const later = new Date(Date.now() + 86_400_000).toISOString()
+    const post = (await app.inject({ method: 'POST', url: '/v1/posts', headers: auth(), payload: { channelId: id, text: 'depois', scheduledAt: later } })).json().post
+    const res = (await remove(id)).json()
+    expect([res.revoked, res.cancelledPosts]).toEqual([true, 1])
+    expect(tk.revoked).toEqual(['tk-tok'])
+    expect(await stored(id)).toEqual({ status: 'disabled', credentials_enc: 'v0' })
+    expect((await app.inject({ method: 'GET', url: `/v1/posts/${post.id}`, headers: auth() })).json().post.status).toBe('cancelled')
+    expect((await remove(id)).json().revoked).toBe(false)
+    expect(tk.revoked).toHaveLength(1)
+  })
+
+  it('token vencido é renovado antes de revogar', async () => {
+    const id = await connectTiktok()
+    await pool.query(`UPDATE channels SET expires_at = now() - interval '1 hour' WHERE id = $1`, [id])
+    expect((await remove(id)).json().revoked).toBe(true)
+    expect(tk.revoked).toEqual(['tk-novo'])
+  })
+
+  it('falha na revogação não impede apagar o token', async () => {
+    const id = await connectTiktok()
+    tk.revokeFails = true
+    expect((await remove(id)).json().revoked).toBe(false)
+    expect(await stored(id)).toEqual({ status: 'disabled', credentials_enc: 'v0' })
+  })
+
+  it('conta ligada em outro tenant não é revogada; outro tenant não desconecta o canal', async () => {
+    const id = await connectTiktok()
+    const other = await otherTenant()
+    expect((await remove(id, { authorization: `Bearer ${other}` })).statusCode).toBe(404)
+    await pool.query(
+      `INSERT INTO channels (tenant_id, network, external_id, name, credentials_enc, meta)
+       SELECT (SELECT id FROM tenants WHERE name = 'Outro'), network, external_id, name, credentials_enc, meta FROM channels WHERE id = $1`, [id])
+    expect((await remove(id)).json().revoked).toBe(false)
+    expect(tk.revoked).toEqual([])
+    expect((await stored(id)).credentials_enc).toBe('v0')
   })
 })

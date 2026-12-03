@@ -161,3 +161,27 @@ export async function refreshExpiring(pool: Pool, log: { warn: (...a: any[]) => 
   }
   return n
 }
+
+/**
+ * Revoga na rede o acesso do canal que está sendo desconectado. É o melhor possível: devolve false (e o token é apagado
+ * mesmo assim) se a rede não tem revogação, se a chamada falhar ou se a mesma conta segue ligada em outro canal, porque
+ * a autorização é por conta e app: revogar derrubaria o outro.
+ */
+export async function revokeAccess(db: Db, row: any, warn: (message: string) => void): Promise<boolean> {
+  const provider = getProvider(row.network)
+  if (!provider?.revoke || row.credentials_enc === 'v0') return false
+  const shared = await db.query(`SELECT 1 FROM channels WHERE network = $1 AND external_id = $2 AND id <> $3 AND status <> 'disabled' LIMIT 1`,
+    [row.network, row.external_id, row.id])
+  if (shared.rows[0]) return false
+  try {
+    let creds = openJson<Credentials>(row.credentials_enc)
+    // token vencido não serve para revogar: renova antes (sem marcar o canal nem avisar, ele vai ser desligado)
+    const expired = row.expires_at && new Date(row.expires_at).getTime() <= Date.now()
+    if (expired && provider.refresh) creds = (await provider.refresh(creds, channelCtx(row))).credentials
+    await provider.revoke(creds)
+    return true
+  } catch (e) {
+    warn(`revogação do canal ${row.id} falhou: ${e instanceof Error ? e.message : e}`)
+    return false
+  }
+}
