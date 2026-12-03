@@ -5,7 +5,7 @@ import { ProviderError } from '../lib/errors'
 import type { Classify } from './http'
 import { env, form, pfetch, pjson, requireScopes } from './http'
 import { isVideo, mediaChunk, mediaSize } from './media'
-import type { ChannelCtx, Credentials, Provider, PublishOutcome } from './types'
+import type { ChannelCtx, Credentials, Provider, PublishOutcome, TiktokCreator } from './types'
 
 const API = 'https://open.tiktokapis.com/v2'
 const SCOPES = ['user.info.basic', 'user.info.profile', 'video.publish', 'video.upload']
@@ -35,6 +35,21 @@ interface Pending { publishId: string; checks?: number }
 /** O TikTok devolve publicaly_available_post_id como int64; JSON.parse arredonda acima de 2^53, então lê os dígitos do texto. */
 export function postIdFromRaw(raw: string): string | undefined {
   return raw.match(/"publicaly_available_post_id"\s*:\s*\[\s*"?(\d+)/)?.[1]
+}
+
+/** creator_info cru do TikTok no formato da API da nox-post. */
+export function toCreator(info: any): TiktokCreator {
+  const max = Number(info?.max_video_post_duration_sec)
+  return {
+    nickname: String(info?.creator_nickname ?? ''),
+    username: info?.creator_username ?? null,
+    avatarUrl: info?.creator_avatar_url ?? null,
+    privacyLevelOptions: Array.isArray(info?.privacy_level_options) ? info.privacy_level_options.map(String) : [],
+    commentDisabled: !!info?.comment_disabled,
+    duetDisabled: !!info?.duet_disabled,
+    stitchDisabled: !!info?.stitch_disabled,
+    maxVideoPostDurationSec: Number.isFinite(max) && max > 0 ? max : null,
+  }
 }
 
 export const tiktok: Provider = {
@@ -80,6 +95,13 @@ export const tiktok: Provider = {
     if (post.media.length !== 1 || !isVideo(post.media[0])) return 'TikTok: precisa de exatamente um vídeo'
     if (post.text.length > 2200) return 'TikTok: legenda passa de 2.200 caracteres'
     return null
+  },
+
+  async creatorInfo(_channel, creds) {
+    // tela de publicar: uma tentativa só (sem as esperas de 5 s do worker); quem chama tenta de novo
+    const res = await pjson(`${API}/post/publish/creator_info/query/`, { method: 'POST', headers: json(creds.accessToken), body: '{}', classify, label: 'tiktok: creator_info', retries: 0 })
+    if (res?.error?.code && res.error.code !== 'ok') throw new ProviderError('fatal', `tiktok: creator_info (${res.error.message || res.error.code})`)
+    return toCreator(res.data)
   },
 
   async publish(_channel, creds, post) {

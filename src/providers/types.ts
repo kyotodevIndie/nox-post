@@ -46,6 +46,19 @@ export interface PostInput {
   settings: Record<string, any>
 }
 
+/** O que a conta do TikTok permite agora (creator_info): a tela de publicar mostra só isso. */
+export interface TiktokCreator {
+  nickname: string
+  username: string | null
+  avatarUrl: string | null
+  /** Ex.: PUBLIC_TO_EVERYONE, MUTUAL_FOLLOW_FRIENDS, FOLLOWER_OF_CREATOR, SELF_ONLY. App sem auditoria: só SELF_ONLY. */
+  privacyLevelOptions: string[]
+  commentDisabled: boolean
+  duetDisabled: boolean
+  stitchDisabled: boolean
+  maxVideoPostDurationSec: number | null
+}
+
 export type PublishOutcome =
   | { status: 'published'; remoteId: string; remoteUrl: string | null }
   | { status: 'processing'; pendingData: unknown }
@@ -69,6 +82,8 @@ export interface Provider {
   /** Valida o post antes de aceitar (mensagem de erro em português) ou null se estiver ok. */
   validate(post: PostInput): string | null
   publish(channel: ChannelCtx, creds: Credentials, post: PostInput): Promise<PublishOutcome>
+  /** Só TikTok: o creator_info da conta (GET /v1/channels/:id/tiktok-creator). */
+  creatorInfo?(channel: ChannelCtx, creds: Credentials): Promise<TiktokCreator>
   /** Obrigatório se `publish` pode devolver processing. Uma checagem só, sem laço: quem repete é o worker. */
   check?(channel: ChannelCtx, creds: Credentials, pendingData: any): Promise<PublishOutcome>
 }
