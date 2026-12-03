@@ -92,12 +92,29 @@ para uma rede de OAuth dá `400 OAUTH_REQUIRED`; chamar sem `credentials` uma re
 | `GET /v1/channels/:id` | um canal |
 | `PATCH /v1/channels/:id` `{ "ref": "..." }` | troca o ref |
 | `DELETE /v1/channels/:id` | desconecta: apaga os tokens e cancela os posts agendados |
+| `GET /v1/channels/:id/tiktok-creator` | só TikTok: o que a conta permite agora (`creator_info`), para a tela de publicar |
 
 ```json
 { "id": "uuid", "network": "instagram", "externalId": "1784...", "name": "Loja", "username": "loja",
   "picture": "https://...", "status": "active", "ref": "persona-42", "lastError": null,
   "expiresAt": null, "createdAt": "...", "updatedAt": "..." }
 ```
+
+### TikTok: `GET /v1/channels/:id/tiktok-creator`
+
+As regras do TikTok para publicar pela API pedem que a tela mostre o apelido da conta, ofereça só as privacidades
+da lista (sem valor padrão), esconda comentário, dueto e costura quando a conta não permite e recuse vídeo mais longo
+que `maxVideoPostDurationSec`. Consulte na hora de abrir a tela de publicar; o valor muda com a conta.
+
+```json
+{ "creator": { "nickname": "Loja", "username": "loja", "avatarUrl": "https://...",
+  "privacyLevelOptions": ["PUBLIC_TO_EVERYONE", "MUTUAL_FOLLOW_FRIENDS", "SELF_ONLY"],
+  "commentDisabled": false, "duetDisabled": true, "stitchDisabled": false, "maxVideoPostDurationSec": 600 } }
+```
+
+App sem auditoria do TikTok: `privacyLevelOptions` vem só com `SELF_ONLY`. Erros: `404 CHANNEL_NOT_FOUND`,
+`409 NOT_TIKTOK`, `409 CHANNEL_NEEDS_REAUTH` (token recusado; o canal vira `needs_reauth` e sai o webhook),
+`503 NETWORK_UNAVAILABLE` (TikTok fora do ar ou limite de chamadas; tente de novo), `502 NETWORK_ERROR` (o TikTok recusou).
 
 `status`: `active`, `needs_reauth` (token vencido ou revogado: chame o connect de novo) ou `disabled`.
 A API renova sozinha os tokens que têm refresh (LinkedIn, YouTube, TikTok, X, Threads, Pinterest, Reddit,
