@@ -68,6 +68,34 @@ describe('validações', () => {
     const { url } = tiktok.authUrl!({ state: 's', redirectUri: 'https://api.test/oauth/tiktok/callback' })
     expect(new URL(url).searchParams.get('disable_auto_auth')).toBe('1')
   })
+  it('tiktok creator_info: uma chamada só, no formato da API', async () => {
+    const f = vi.fn().mockResolvedValue(res(200, {
+      data: {
+        creator_avatar_url: 'https://p16.tiktok.test/a.jpg', creator_username: 'cafe.estudio', creator_nickname: 'Café Estúdio',
+        privacy_level_options: ['FOLLOWER_OF_CREATOR', 'SELF_ONLY'], comment_disabled: false, duet_disabled: true, stitch_disabled: true, max_video_post_duration_sec: 600,
+      },
+      error: { code: 'ok', message: '', log_id: 'x' },
+    }))
+    vi.stubGlobal('fetch', f)
+    const creator = await tiktok.creatorInfo!({ externalId: 'o1', name: 'Café', username: 'cafe.estudio', meta: {} }, { accessToken: 'tok' })
+    expect(creator).toEqual({
+      nickname: 'Café Estúdio', username: 'cafe.estudio', avatarUrl: 'https://p16.tiktok.test/a.jpg',
+      privacyLevelOptions: ['FOLLOWER_OF_CREATOR', 'SELF_ONLY'], commentDisabled: false, duetDisabled: true, stitchDisabled: true, maxVideoPostDurationSec: 600,
+    })
+    const [url, init] = f.mock.calls[0]
+    expect([url, init.method, init.headers.Authorization]).toEqual(['https://open.tiktokapis.com/v2/post/publish/creator_info/query/', 'POST', 'Bearer tok'])
+
+    // token recusado: reauth, sem tentar de novo; 429: não fica esperando
+    f.mockReset().mockResolvedValue(res(401, { error: { code: 'access_token_invalid' } }))
+    await expect(tiktok.creatorInfo!({ externalId: 'o1', name: 'Café', username: null, meta: {} }, { accessToken: 'tok' })).rejects.toMatchObject({ kind: 'reauth' })
+    f.mockReset().mockResolvedValue(res(429, { error: { code: 'rate_limit_exceeded' } }))
+    await expect(tiktok.creatorInfo!({ externalId: 'o1', name: 'Café', username: null, meta: {} }, { accessToken: 'tok' })).rejects.toMatchObject({ kind: 'transient' })
+    expect(f).toHaveBeenCalledTimes(1)
+    // 200 com erro no corpo
+    f.mockReset().mockResolvedValue(res(200, { data: {}, error: { code: 'spam_risk_user_banned_from_posting', message: 'banned' } }))
+    await expect(tiktok.creatorInfo!({ externalId: 'o1', name: 'Café', username: null, meta: {} }, { accessToken: 'tok' })).rejects.toMatchObject({ kind: 'fatal', message: 'tiktok: creator_info (banned)' })
+  })
+
   it('tiktok exige um vídeo', () => {
     expect(tiktok.validate(p({ media: [vid] }))).toBeNull()
     expect(tiktok.validate(p({ media: [img] }))).toMatch(/um vídeo/)
