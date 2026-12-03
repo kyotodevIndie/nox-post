@@ -8,7 +8,8 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { buildApp } from '../../src/app'
 import { ProviderError } from '../../src/lib/errors'
 import { setProviders } from '../../src/providers'
-import type { Provider } from '../../src/providers/types'
+import type { MetricsOutcome, Provider } from '../../src/providers/types'
+import { collectMetrics } from '../../src/services/metrics'
 import { deliverDue } from '../../src/services/outbox'
 import { checkProcessing, publishDue } from '../../src/services/publisher'
 import { signWebhook } from '../../src/security/signature'
@@ -18,7 +19,10 @@ import { signWebhook } from '../../src/security/signature'
 
 const ADMIN = 'test-admin-0123456789abcdef0123456789abcdef'
 const log = { warn: () => {} }
-const state: { publish: any[]; refreshCalls: number; failNextWithReauth: boolean; checks: number } = { publish: [], refreshCalls: 0, failNextWithReauth: false, checks: 0 }
+const state: { publish: any[]; refreshCalls: number; failNextWithReauth: boolean; checks: number; metricsCalls: string[]; metrics: () => MetricsOutcome | Promise<MetricsOutcome> } = {
+  publish: [], refreshCalls: 0, failNextWithReauth: false, checks: 0, metricsCalls: [], metrics: () => ({ status: 'unavailable' }),
+}
+const NUMBERS = { views: 100, reach: 80, likes: 10, comments: 2, saved: 3, shares: 1, totalInteractions: 16 }
 
 const fake: Provider = {
   network: 'facebook',
@@ -48,6 +52,12 @@ const fake: Provider = {
     state.checks++
     if (pending.step < 2) return { status: 'processing', pendingData: { step: pending.step + 1 } }
     return { status: 'published', remoteId: 'R2', remoteUrl: null }
+  },
+  // Graph falsa das métricas: o teste escolhe o resultado (ou um erro) em state.metrics
+  measurable: (p) => p.settings?.post_type !== 'story',
+  async metrics(_c, _creds, post) {
+    state.metricsCalls.push(post.remoteId)
+    return state.metrics()
   },
 }
 
@@ -88,7 +98,7 @@ afterAll(async () => {
 
 beforeEach(async () => {
   await pool.query('TRUNCATE outbound_events, posts, media, channels, oauth_states, tenants CASCADE')
-  Object.assign(state, { publish: [], refreshCalls: 0, failNextWithReauth: false, checks: 0 })
+  Object.assign(state, { publish: [], refreshCalls: 0, failNextWithReauth: false, checks: 0, metricsCalls: [], metrics: () => ({ status: 'ok', metrics: NUMBERS }) })
   const r = await app.inject({ method: 'POST', url: '/admin/tenants', headers: { authorization: `Bearer ${ADMIN}` },
     payload: { name: 'Suíte', webhookUrl: 'https://suite.test/hook', oauthReturnUrl: 'https://suite.test/canais' } })
   expect(r.statusCode).toBe(201)
@@ -269,5 +279,116 @@ describe('fluxo completo', () => {
     await app.inject({ method: 'POST', url: '/v1/posts', headers: auth(), payload: { channelId: ch.id, text: 'x', scheduledAt: future } })
     const del = (await app.inject({ method: 'DELETE', url: `/v1/channels/${ch.id}`, headers: auth() })).json()
     expect(del).toMatchObject({ channel: { status: 'disabled' }, cancelledPosts: 1 })
+  })
+})
+
+describe('métricas dos posts publicados', () => {
+  // publica um post na hora e devolve o id
+  async function published(settings: Record<string, any> = {}) {
+    await connect()
+    const ch = (await app.inject({ method: 'GET', url: '/v1/channels', headers: auth() })).json().channels.find((c: any) => c.name === 'Página 2')
+    const id = (await app.inject({ method: 'POST', url: '/v1/posts', headers: auth(), payload: { channelId: ch.id, text: 'medido', settings } })).json().post.id
+    await publishDue(pool as any, log)
+    return id as string
+  }
+  const rows = async (id: string) => (await pool.query(
+    `SELECT "window", status, attempts, last_error, reach, total_interactions,
+            round(extract(epoch FROM due_at - (SELECT published_at FROM posts WHERE id = $1)) / 86400) AS days
+       FROM post_metrics WHERE post_id = $1 ORDER BY array_position(ARRAY['1d', '7d', '30d'], "window")`, [id])).rows
+  /** Faz a hora do retrato chegar (ou passar `late` dias do prazo). */
+  const dueNow = (id: string, window: string, late = 0) =>
+    pool.query(`UPDATE post_metrics SET due_at = now() - make_interval(days => $3), next_attempt_at = now() - interval '1 second' WHERE post_id = $1 AND "window" = $2`, [id, window, late])
+  const metricsOf = (id: string, key = apiKey) => app.inject({ method: 'GET', url: `/v1/posts/${id}/metrics`, headers: { authorization: `Bearer ${key}` } })
+
+  it('post publicado ganha os retratos de 1, 7 e 30 dias; story não ganha', async () => {
+    const id = await published()
+    expect((await rows(id)).map((r) => [r.window, r.status, Number(r.days)])).toEqual([['1d', 'pending', 1], ['7d', 'pending', 7], ['30d', 'pending', 30]])
+    const story = await published({ post_type: 'story' })
+    expect(await rows(story)).toEqual([])
+    // antes da hora não lê nada
+    expect(await collectMetrics(pool as any, log)).toBe(0)
+    expect(state.metricsCalls).toEqual([])
+    expect((await metricsOf(id)).json()).toEqual({ postId: id, metrics: [] })
+  })
+
+  it('retrato nas três janelas e GET /v1/posts/:id/metrics com os já coletados', async () => {
+    const id = await published()
+    await dueNow(id, '1d')
+    expect(await collectMetrics(pool as any, log)).toBe(1)
+    expect(state.metricsCalls).toEqual(['R1'])
+    let r = (await metricsOf(id)).json()
+    expect(r.metrics).toEqual([{ window: '1d', status: 'ok', ...NUMBERS, collectedAt: expect.any(String) }])
+    state.metrics = () => ({ status: 'ok', metrics: { ...NUMBERS, reach: 500 } })
+    await dueNow(id, '7d')
+    await dueNow(id, '30d')
+    await collectMetrics(pool as any, log)
+    r = (await metricsOf(id)).json()
+    expect(r.metrics.map((m: any) => [m.window, m.reach])).toEqual([['1d', 80], ['7d', 500], ['30d', 500]])
+    // já coletado não é lido de novo
+    state.metricsCalls = []
+    await collectMetrics(pool as any, log)
+    expect(state.metricsCalls).toEqual([])
+    // outro tenant não vê
+    const other = (await app.inject({ method: 'POST', url: '/admin/tenants', headers: { authorization: `Bearer ${ADMIN}` }, payload: { name: 'Outro app' } })).json()
+    expect((await metricsOf(id, other.apiKey)).statusCode).toBe(404)
+  })
+
+  it('canal sem a permissão: needs_scope naquele retrato; os próximos continuam agendados', async () => {
+    const id = await published()
+    state.metrics = () => ({ status: 'needs_scope' })
+    await dueNow(id, '1d')
+    await collectMetrics(pool as any, log)
+    expect((await rows(id)).map((r) => [r.window, r.status])).toEqual([['1d', 'needs_scope'], ['7d', 'pending'], ['30d', 'pending']])
+    expect((await metricsOf(id)).json().metrics).toMatchObject([{ window: '1d', status: 'needs_scope', reach: null }])
+    // reconectou: o próximo retrato chega
+    state.metrics = () => ({ status: 'ok', metrics: NUMBERS })
+    await dueNow(id, '7d')
+    await collectMetrics(pool as any, log)
+    expect((await rows(id)).map((r) => r.status)).toEqual(['needs_scope', 'ok', 'pending'])
+  })
+
+  it('post apagado na rede: unavailable e o laço não tenta de novo nem os retratos seguintes', async () => {
+    const id = await published()
+    state.metrics = () => ({ status: 'unavailable' })
+    await dueNow(id, '1d')
+    await collectMetrics(pool as any, log)
+    expect((await rows(id)).map((r) => r.status)).toEqual(['unavailable', 'unavailable', 'unavailable'])
+    await dueNow(id, '7d')
+    await dueNow(id, '30d')
+    state.metricsCalls = []
+    expect(await collectMetrics(pool as any, log)).toBe(0)
+    expect(state.metricsCalls).toEqual([])
+  })
+
+  it('a Meta recusa (limite de chamadas): tenta na próxima volta, sem passar da janela + 2 dias', async () => {
+    const id = await published()
+    state.metrics = () => { throw new ProviderError('transient', 'instagram: limite de chamadas') }
+    await dueNow(id, '1d')
+    await collectMetrics(pool as any, log)
+    let r1 = (await rows(id))[0]
+    expect(r1).toMatchObject({ status: 'pending', attempts: 1, last_error: 'instagram: limite de chamadas' })
+    // a próxima tentativa fica para a volta seguinte do laço
+    expect(await collectMetrics(pool as any, log)).toBe(0)
+    // na volta seguinte, dentro do prazo: tenta de novo e consegue
+    state.metrics = () => ({ status: 'ok', metrics: NUMBERS })
+    await dueNow(id, '1d', 1)
+    await collectMetrics(pool as any, log)
+    r1 = (await rows(id))[0]
+    expect(r1).toMatchObject({ status: 'ok', attempts: 2, last_error: null, reach: 80 })
+    // erro com o prazo estourado durante a tentativa: missed
+    // (o prazo passa enquanto a rede responde)
+    await dueNow(id, '7d', 1)
+    state.metrics = async () => {
+      await pool.query(`UPDATE post_metrics SET due_at = now() - interval '3 days' WHERE post_id = $1 AND "window" = '7d'`, [id])
+      throw new ProviderError('transient', 'fora')
+    }
+    expect(await collectMetrics(pool as any, log)).toBe(1)
+    expect((await rows(id))[1]).toMatchObject({ window: '7d', status: 'missed' })
+    // passou do prazo sem tentar (worker parado): missed sem chamar a rede
+    state.metricsCalls = []
+    await dueNow(id, '30d', 3)
+    expect(await collectMetrics(pool as any, log)).toBe(0)
+    expect(state.metricsCalls).toEqual([])
+    expect((await rows(id))[2]).toMatchObject({ window: '30d', status: 'missed' })
   })
 })

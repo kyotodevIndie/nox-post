@@ -111,6 +111,100 @@ describe('instagram', () => {
   })
 })
 
+describe('instagram: métricas (Graph falsa)', () => {
+  const channel = { externalId: '1789', name: 'Loja', username: 'loja', meta: { pageId: '55', scopes: ['instagram_basic', 'instagram_manage_insights'] } }
+  const creds = { accessToken: 'tok' }
+  const post = { remoteId: '17900001', settings: {} }
+  const graphError = (code: number, message: string, subcode?: number) => res(400, { error: { message, type: 'OAuthException', code, error_subcode: subcode } })
+
+  it('lê as sete métricas (values ou total_value) e pede só as que existem desde 2025', async () => {
+    const urls: string[] = []
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      urls.push(url)
+      return res(200, { data: [
+        { name: 'views', period: 'lifetime', values: [{ value: 1200 }] },
+        { name: 'reach', period: 'lifetime', values: [{ value: 900 }] },
+        { name: 'likes', total_value: { value: 80 } },
+        { name: 'comments', values: [{ value: 7 }] },
+        { name: 'saved', values: [{ value: 12 }] },
+        { name: 'shares', values: [{ value: 3 }] },
+        { name: 'total_interactions', values: [{ value: 102 }] },
+      ] })
+    }))
+    expect(await instagram.metrics!(channel, creds, post)).toEqual({
+      status: 'ok', metrics: { views: 1200, reach: 900, likes: 80, comments: 7, saved: 12, shares: 3, totalInteractions: 102 },
+    })
+    const u = new URL(urls[0]!)
+    expect(u.pathname).toBe('/v25.0/17900001/insights')
+    expect(u.searchParams.get('metric')).toBe('views,reach,likes,comments,saved,shares,total_interactions')
+    expect(urls[0]).not.toMatch(/impressions|plays/)
+  })
+
+  it('número que a rede não devolve fica null', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => res(200, { data: [{ name: 'reach', values: [{ value: 5 }] }] })))
+    expect(await instagram.metrics!(channel, creds, post)).toEqual({
+      status: 'ok', metrics: { views: null, reach: 5, likes: null, comments: null, saved: null, shares: null, totalInteractions: null },
+    })
+  })
+
+  it('canal conectado sem a permissão de métricas: needs_scope sem chamar a Graph', async () => {
+    const f = vi.fn()
+    vi.stubGlobal('fetch', f)
+    expect(await instagram.metrics!({ ...channel, meta: { scopes: ['instagram_basic'] } }, creds, post)).toEqual({ status: 'needs_scope' })
+    expect(f).not.toHaveBeenCalled()
+  })
+
+  it('canal antigo (sem meta.scopes): a Graph recusa por permissão e vira needs_scope', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => graphError(10, '(#10) Application does not have permission for this action')))
+    expect(await instagram.metrics!({ ...channel, meta: { pageId: '55' } }, creds, post)).toEqual({ status: 'needs_scope' })
+  })
+
+  it('post apagado na rede: unavailable', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => graphError(100, "Unsupported get request. Object with ID '17900001' does not exist", 33)))
+    expect(await instagram.metrics!(channel, creds, post)).toEqual({ status: 'unavailable' })
+  })
+
+  it('limite de chamadas: erro sem retentativa local (o laço tenta na volta seguinte)', async () => {
+    const f = vi.fn(async () => graphError(4, '(#4) Application request limit reached'))
+    vi.stubGlobal('fetch', f)
+    await expect(instagram.metrics!(channel, creds, post)).rejects.toBeInstanceOf(ProviderError)
+    expect(f).toHaveBeenCalledTimes(1)
+  })
+
+  it('token recusado: reauth (não vira needs_scope)', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => res(401, { error: { message: 'Error validating access token', code: 190 } })))
+    await expect(instagram.metrics!(channel, creds, post)).rejects.toMatchObject({ kind: 'reauth' })
+  })
+
+  it('story fica fora das métricas', () => {
+    expect(instagram.measurable!({ settings: { post_type: 'story' } })).toBe(false)
+    expect(instagram.measurable!({ settings: {} })).toBe(true)
+  })
+
+  it('OAuth pede o escopo de métricas, mas conectar sem ele continua valendo', async () => {
+    process.env.FACEBOOK_APP_ID = 'app'
+    process.env.FACEBOOK_APP_SECRET = 'segredo'
+    expect(new URL(instagram.authUrl!({ state: 's', redirectUri: 'https://api.test/cb' }).url).searchParams.get('scope')).toContain('instagram_manage_insights')
+    const graph = (granted: string[]) => vi.fn(async (url: string) => {
+      if (url.includes('/oauth/access_token')) return res(200, { access_token: 'user-tok' })
+      if (url.includes('/me/permissions')) return res(200, { data: granted.map((permission) => ({ permission, status: 'granted' })) })
+      if (url.includes('/me/accounts')) return res(200, { data: [{ id: '55', name: 'Loja', access_token: 'page-tok', instagram_business_account: { id: '1789' } }] })
+      if (url.includes('/me/businesses')) return res(200, { data: [] })
+      if (url.includes('/1789?')) return res(200, { id: '1789', username: 'loja', name: 'Loja' })
+      return res(404, 'inesperado')
+    })
+    const publishOnly = ['instagram_basic', 'pages_show_list', 'pages_read_engagement', 'business_management', 'instagram_content_publish']
+    vi.stubGlobal('fetch', graph(publishOnly))
+    const [acc] = await instagram.connect!({ code: 'c', redirectUri: 'https://api.test/cb' })
+    expect(acc!.meta).toEqual({ pageId: '55', scopes: publishOnly })
+    vi.stubGlobal('fetch', graph([...publishOnly, 'instagram_manage_insights']))
+    expect((await instagram.connect!({ code: 'c', redirectUri: 'https://api.test/cb' }))[0]!.meta!.scopes).toContain('instagram_manage_insights')
+    // sem a de publicar continua recusando
+    vi.stubGlobal('fetch', graph(publishOnly.filter((s) => s !== 'instagram_content_publish')))
+    await expect(instagram.connect!({ code: 'c', redirectUri: 'https://api.test/cb' })).rejects.toMatchObject({ kind: 'fatal' })
+  })
+})
+
 describe('utilitários', () => {
   it('fixText escapa a sintaxe do LinkedIn mas mantém menção de empresa', () => {
     expect(fixText('oi (teste) #tag')).toBe('oi \\(teste\\) \\#tag')

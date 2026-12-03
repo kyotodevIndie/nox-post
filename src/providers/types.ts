@@ -50,6 +50,29 @@ export type PublishOutcome =
   | { status: 'published'; remoteId: string; remoteUrl: string | null }
   | { status: 'processing'; pendingData: unknown }
 
+/** Números de um post publicado. null = a rede não devolveu esse número para este tipo de post. */
+export interface PostMetrics {
+  views: number | null
+  reach: number | null
+  likes: number | null
+  comments: number | null
+  saved: number | null
+  shares: number | null
+  totalInteractions: number | null
+}
+
+/**
+ * Resultado da leitura de métricas:
+ * - ok: números lidos;
+ * - unavailable: o post não existe mais na rede (apagado); não adianta tentar de novo;
+ * - needs_scope: o canal foi conectado sem a permissão de métricas; reconectar resolve.
+ * Falha passageira (limite de chamadas, rede fora do ar) é ProviderError: o worker tenta de novo depois.
+ */
+export type MetricsOutcome =
+  | { status: 'ok'; metrics: PostMetrics }
+  | { status: 'unavailable' }
+  | { status: 'needs_scope' }
+
 export interface Provider {
   network: Network
   label: string
@@ -71,4 +94,11 @@ export interface Provider {
   publish(channel: ChannelCtx, creds: Credentials, post: PostInput): Promise<PublishOutcome>
   /** Obrigatório se `publish` pode devolver processing. Uma checagem só, sem laço: quem repete é o worker. */
   check?(channel: ChannelCtx, creds: Credentials, pendingData: any): Promise<PublishOutcome>
+  /**
+   * Opcional: métricas de um post publicado (`remoteId` = id do post na rede). Só redes que implementam ganham os
+   * retratos de 1, 7 e 30 dias. `settings` é o do post (ex.: story fica de fora).
+   */
+  metrics?(channel: ChannelCtx, creds: Credentials, post: { remoteId: string; settings: Record<string, any> }): Promise<MetricsOutcome>
+  /** Opcional: o post ganha retratos de métricas? (ex.: o Instagram não mede story). Sem isso, todo post publicado ganha. */
+  measurable?(post: { settings: Record<string, any> }): boolean
 }

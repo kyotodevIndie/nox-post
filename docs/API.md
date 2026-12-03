@@ -180,6 +180,32 @@ Ciclo de vida: `scheduled` → `publishing` → (`processing`) → `published` o
 A API **nunca republica sozinha**. Se o processo cair no meio do envio, o post vira `failed` com
 "o envio foi interrompido no meio" depois de 2 horas: confira na rede antes de usar o retry.
 
+### Métricas
+
+Só **Instagram** (feed, carrossel e Reels; story fica de fora). Cada post publicado ganha três retratos: **1, 7 e 30 dias**
+depois de publicado. Nada de coleta contínua. Se a Meta recusar (limite de chamadas, instabilidade), a leitura é tentada
+de novo nas voltas seguintes do laço (a cada 15 min) até 2 dias depois da hora do retrato; depois disso, o retrato é
+descartado.
+
+`GET /v1/posts/:id/metrics` devolve os retratos já coletados (os que esperam a hora não aparecem):
+
+```json
+{ "postId": "uuid", "metrics": [
+  { "window": "1d", "status": "ok", "views": 1200, "reach": 900, "likes": 80, "comments": 7, "saved": 12, "shares": 3,
+    "totalInteractions": 102, "collectedAt": "..." },
+  { "window": "7d", "status": "needs_scope", "views": null, "reach": null, "...": null, "collectedAt": "..." }
+] }
+```
+
+| `status` | Quando |
+|---|---|
+| `ok` | números lidos. Número que a rede não devolve para aquele tipo de post vem `null` |
+| `needs_scope` | o canal foi conectado sem `instagram_manage_insights`. Reconectar resolve para os próximos retratos |
+| `unavailable` | o post não existe mais na rede; os retratos seguintes do mesmo post também ficam `unavailable` |
+
+O OAuth do Instagram pede `instagram_manage_insights`, mas a conexão não exige: quem desmarcar continua publicando.
+`impressions` e `plays` saíram da Graph API em 2025 e não entram; `views` toma o lugar.
+
 ## 5. Webhooks
 
 `POST <webhookUrl do tenant>`, no mesmo formato do Nox:

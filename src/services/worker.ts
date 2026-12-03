@@ -1,5 +1,6 @@
 import type { Pool } from '../lib/db'
 import { refreshExpiring } from './channels'
+import { collectMetrics, METRICS_EVERY_MS } from './metrics'
 import { deliverDue } from './outbox'
 import { checkProcessing, failStuck, publishDue } from './publisher'
 
@@ -30,5 +31,6 @@ export function startWorkers(pool: Pool, log: Log) {
     loop('webhooks', 5_000, log, () => deliverDue(pool)),
     loop('tokens', 5 * 60_000, log, () => refreshExpiring(pool, log)),
     loop('presos', 5 * 60_000, log, () => failStuck(pool)),
+    loop('métricas', METRICS_EVERY_MS, log, () => collectMetrics(pool, log)),
   ]
 }

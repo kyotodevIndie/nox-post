@@ -6,6 +6,7 @@ import { requireTenant } from '../middlewares'
 import { enabledProviders } from '../providers'
 import { connectWithCredentials, startConnect } from '../services/channels'
 import { deleteMedia, saveMedia } from '../services/media'
+import { collectedMetrics } from '../services/metrics'
 import { cancelPost, createPost, createPostSchema, getPost, listPosts, retryPost, updatePost, updatePostSchema } from '../services/posts'
 import { channelView, postView } from '../services/views'
 
@@ -110,6 +111,12 @@ export default async function apiRoutes(app: FastifyInstance) {
   app.get('/v1/posts', async (req) => ({ posts: await listPosts(app.db, req.tenant.id, listPostsSchema.parse(req.query ?? {})) }))
 
   app.get('/v1/posts/:id', async (req) => ({ post: postView(await getPost(app.db, req.tenant.id, idParam(req.params))) }))
+
+  // retratos de métricas já coletados (1d, 7d, 30d); os que ainda esperam a hora não aparecem
+  app.get('/v1/posts/:id/metrics', async (req) => {
+    const post = await getPost(app.db, req.tenant.id, idParam(req.params))
+    return { postId: post.id, metrics: await collectedMetrics(app.db, post.id) }
+  })
 
   app.patch('/v1/posts/:id', async (req) => ({ post: await updatePost(app.db, req.tenant.id, idParam(req.params), updatePostSchema.parse(req.body ?? {})) }))
 

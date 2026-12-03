@@ -18,7 +18,7 @@ export const facebook: Provider = {
   authUrl: ({ state, redirectUri }) => metaAuthUrl({ state, redirectUri, scopes: SCOPES }),
 
   async connect({ code, redirectUri }) {
-    const userToken = await metaLongLivedToken({ code, redirectUri, scopes: SCOPES, label: 'facebook' })
+    const { token: userToken } = await metaLongLivedToken({ code, redirectUri, scopes: SCOPES, label: 'facebook' })
     const pages = await metaPages(userToken, 'id,username,name,access_token,picture.type(large)')
     if (!pages.length) throw new ProviderError('fatal', 'facebook: nenhuma página com permissão de publicação foi autorizada')
     // Token de página obtido de um token de usuário longo não vence (só se a pessoa revogar ou trocar a senha).
