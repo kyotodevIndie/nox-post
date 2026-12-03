@@ -203,7 +203,10 @@ descartado.
 | `needs_scope` | o canal foi conectado sem `instagram_manage_insights`. Reconectar resolve para os próximos retratos |
 | `unavailable` | o post não existe mais na rede; os retratos seguintes do mesmo post também ficam `unavailable` |
 
-O OAuth do Instagram pede `instagram_manage_insights`, mas a conexão não exige: quem desmarcar continua publicando.
+As métricas ficam atrás da chave `IG_INSIGHTS_ENABLED` (`true` liga; **desligada por padrão**). Desligada, o OAuth do
+Instagram não pede `instagram_manage_insights`, nenhum retrato é agendado nem lido e a rota devolve a lista vazia. Post
+publicado enquanto desligada não ganha retratos depois. Canal conectado nesse período precisa reconectar após ligar.
+Ligada, o OAuth pede `instagram_manage_insights`, mas a conexão não exige: quem desmarcar continua publicando.
 `impressions` e `plays` saíram da Graph API em 2025 e não entram; `views` toma o lugar.
 
 ## 5. Webhooks

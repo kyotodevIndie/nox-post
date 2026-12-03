@@ -1,6 +1,6 @@
 import type { Db, Pool } from '../lib/db'
 import { ProviderError } from '../lib/errors'
-import { getProvider } from '../providers'
+import { allNetworks, getProvider } from '../providers'
 import type { MetricsOutcome, Provider } from '../providers/types'
 import { channelCtx, freshCredentials } from './channels'
 
@@ -9,6 +9,7 @@ import { channelCtx, freshCredentials } from './channels'
 // - O laço pega os vencidos com FOR UPDATE SKIP LOCKED. Erro (limite de chamadas, rede fora, token) tenta de novo na
 //   volta seguinte, até 2 dias depois da hora; passou disso, o retrato fica `missed`.
 // - Post apagado na rede: o retrato e os seguintes do mesmo post ficam `unavailable` e não são tentados de novo.
+// - Rede com as métricas desligadas (`metricsEnabled`): nada é agendado, lido nem dado como perdido enquanto isso.
 // - Canal sem a permissão de métricas: `needs_scope`. A publicação não para; reconectar faz o próximo retrato chegar.
 
 export const WINDOWS = [
@@ -26,7 +27,7 @@ type Log = { warn: (...a: any[]) => void }
 
 /** O post ganha retratos de métricas nesta rede? */
 export const isMeasured = (provider: Provider | undefined, post: { settings: Record<string, any> }) =>
-  !!provider?.metrics && (provider.measurable?.(post) ?? true)
+  !!provider?.metrics && (provider.metricsEnabled?.() ?? true) && (provider.measurable?.(post) ?? true)
 
 /** Agenda os três retratos a partir de `published_at` (dentro da transação que marca o post publicado). */
 export async function scheduleMetrics(db: Db, post: { id: string; tenant_id: string; published_at: Date | string }) {
@@ -85,18 +86,23 @@ async function failAttempt(pool: Pool, row: any, err: unknown) {
   )
 }
 
+/** Filtro SQL: deixa quietos os retratos de posts em redes com as métricas desligadas (`$n` = lista dessas redes). */
+const notPaused = (n: number) => `NOT EXISTS (SELECT 1 FROM posts p JOIN channels c ON c.id = p.channel_id
+                                  WHERE p.id = post_metrics.post_id AND c.network = ANY($${n}::text[]))`
+
 /** Uma volta do laço: lê os retratos vencidos. */
 export async function collectMetrics(pool: Pool, log: Log, limit = 10): Promise<number> {
+  const paused = allNetworks().filter((n) => getProvider(n)?.metricsEnabled?.() === false)
   // fora do prazo antes mesmo de tentar (worker parado): desiste sem chamar a rede
   await pool.query(
-    `UPDATE post_metrics SET status = 'missed' WHERE status = 'pending' AND now() > due_at + make_interval(days => $1)`, [GRACE_DAYS],
+    `UPDATE post_metrics SET status = 'missed' WHERE status = 'pending' AND now() > due_at + make_interval(days => $1) AND ${notPaused(2)}`, [GRACE_DAYS, paused],
   )
   const due = (await pool.query(
     `UPDATE post_metrics SET next_attempt_at = now() + make_interval(secs => $2), attempts = attempts + 1
-      WHERE (post_id, "window") IN (SELECT post_id, "window" FROM post_metrics WHERE status = 'pending' AND next_attempt_at <= now()
+      WHERE (post_id, "window") IN (SELECT post_id, "window" FROM post_metrics WHERE status = 'pending' AND next_attempt_at <= now() AND ${notPaused(3)}
                                      ORDER BY next_attempt_at FOR UPDATE SKIP LOCKED LIMIT $1)
       RETURNING *`,
-    [limit, METRICS_EVERY_MS / 1000],
+    [limit, METRICS_EVERY_MS / 1000, paused],
   )).rows
   for (const row of due) {
     try {

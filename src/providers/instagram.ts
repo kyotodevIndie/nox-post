@@ -10,6 +10,11 @@ import type { ChannelCtx, Credentials, MetricsOutcome, PostMetrics, Provider, Pu
 const SCOPES = ['instagram_basic', 'pages_show_list', 'pages_read_engagement', 'business_management', 'instagram_content_publish']
 /** Pedido na tela do OAuth, mas não exigido: sem ele o canal publica e só as métricas respondem needs_scope. */
 export const INSIGHTS_SCOPE = 'instagram_manage_insights'
+/**
+ * Chave das métricas (IG_INSIGHTS_ENABLED, desligada por padrão): o escopo depende de aprovação no app da Meta.
+ * Desligada, o OAuth não o pede e nenhum retrato é agendado nem lido.
+ */
+export const insightsEnabled = () => ['1', 'true'].includes(process.env.IG_INSIGHTS_ENABLED ?? '')
 const classify = classifyWith(INSTAGRAM_RULES)
 
 // Métricas do post (Instagram Media Insights). impressions e plays saíram da API em 2025; views tomou o lugar.
@@ -84,7 +89,7 @@ export const instagram: Provider = {
   label: 'Instagram (via Página do Facebook)',
   requiredEnv: ['FACEBOOK_APP_ID', 'FACEBOOK_APP_SECRET'],
 
-  authUrl: ({ state, redirectUri }) => metaAuthUrl({ state, redirectUri, scopes: [...SCOPES, INSIGHTS_SCOPE] }),
+  authUrl: ({ state, redirectUri }) => metaAuthUrl({ state, redirectUri, scopes: insightsEnabled() ? [...SCOPES, INSIGHTS_SCOPE] : SCOPES }),
 
   async connect({ code, redirectUri }) {
     // só as de publicar são exigidas; a de métricas é opcional (fica registrada em meta.scopes)
@@ -171,6 +176,8 @@ export const instagram: Provider = {
     const mediaId = await mediaPublish(channel, token, p.containers[0])
     return { status: 'published', remoteId: mediaId, remoteUrl: await permalink(mediaId, token, channel) }
   },
+
+  metricsEnabled: insightsEnabled,
 
   // story some em 24 h: fica fora das métricas
   measurable: (post) => post.settings?.post_type !== 'story',

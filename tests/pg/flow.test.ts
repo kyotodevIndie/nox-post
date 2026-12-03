@@ -19,8 +19,8 @@ import { signWebhook } from '../../src/security/signature'
 
 const ADMIN = 'test-admin-0123456789abcdef0123456789abcdef'
 const log = { warn: () => {} }
-const state: { publish: any[]; refreshCalls: number; failNextWithReauth: boolean; checks: number; metricsCalls: string[]; metrics: () => MetricsOutcome | Promise<MetricsOutcome> } = {
-  publish: [], refreshCalls: 0, failNextWithReauth: false, checks: 0, metricsCalls: [], metrics: () => ({ status: 'unavailable' }),
+const state: { publish: any[]; refreshCalls: number; failNextWithReauth: boolean; checks: number; metricsCalls: string[]; metricsOn: boolean; metrics: () => MetricsOutcome | Promise<MetricsOutcome> } = {
+  publish: [], refreshCalls: 0, failNextWithReauth: false, checks: 0, metricsCalls: [], metricsOn: true, metrics: () => ({ status: 'unavailable' }),
 }
 const NUMBERS = { views: 100, reach: 80, likes: 10, comments: 2, saved: 3, shares: 1, totalInteractions: 16 }
 
@@ -55,6 +55,7 @@ const fake: Provider = {
   },
   // Graph falsa das métricas: o teste escolhe o resultado (ou um erro) em state.metrics
   measurable: (p) => p.settings?.post_type !== 'story',
+  metricsEnabled: () => state.metricsOn,
   async metrics(_c, _creds, post) {
     state.metricsCalls.push(post.remoteId)
     return state.metrics()
@@ -98,7 +99,7 @@ afterAll(async () => {
 
 beforeEach(async () => {
   await pool.query('TRUNCATE outbound_events, posts, media, channels, oauth_states, tenants CASCADE')
-  Object.assign(state, { publish: [], refreshCalls: 0, failNextWithReauth: false, checks: 0, metricsCalls: [], metrics: () => ({ status: 'ok', metrics: NUMBERS }) })
+  Object.assign(state, { publish: [], refreshCalls: 0, failNextWithReauth: false, checks: 0, metricsCalls: [], metricsOn: true, metrics: () => ({ status: 'ok', metrics: NUMBERS }) })
   const r = await app.inject({ method: 'POST', url: '/admin/tenants', headers: { authorization: `Bearer ${ADMIN}` },
     payload: { name: 'Suíte', webhookUrl: 'https://suite.test/hook', oauthReturnUrl: 'https://suite.test/canais' } })
   expect(r.statusCode).toBe(201)
@@ -309,6 +310,22 @@ describe('métricas dos posts publicados', () => {
     expect(await collectMetrics(pool as any, log)).toBe(0)
     expect(state.metricsCalls).toEqual([])
     expect((await metricsOf(id)).json()).toEqual({ postId: id, metrics: [] })
+  })
+
+  it('métricas desligadas: não agenda, não lê, não dá como perdido e a conexão segue', async () => {
+    const before = await published() // agendado enquanto ligadas
+    await dueNow(before, '1d')
+    await dueNow(before, '7d', 3) // já fora do prazo
+    state.metricsOn = false
+    const id = await published() // conecta e publica normalmente
+    expect(await rows(id)).toEqual([])
+    expect(await collectMetrics(pool as any, log)).toBe(0)
+    expect(state.metricsCalls).toEqual([])
+    expect((await rows(before)).map((r) => [r.status, r.attempts])).toEqual([['pending', 0], ['pending', 0], ['pending', 0]])
+    // religadas: o que ainda cabe no prazo é lido, o que passou fica missed
+    state.metricsOn = true
+    expect(await collectMetrics(pool as any, log)).toBe(1)
+    expect((await rows(before)).map((r) => r.status)).toEqual(['ok', 'missed', 'pending'])
   })
 
   it('retrato nas três janelas e GET /v1/posts/:id/metrics com os já coletados', async () => {

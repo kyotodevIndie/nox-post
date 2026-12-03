@@ -101,4 +101,6 @@ export interface Provider {
   metrics?(channel: ChannelCtx, creds: Credentials, post: { remoteId: string; settings: Record<string, any> }): Promise<MetricsOutcome>
   /** Opcional: o post ganha retratos de métricas? (ex.: o Instagram não mede story). Sem isso, todo post publicado ganha. */
   measurable?(post: { settings: Record<string, any> }): boolean
+  /** Opcional: a leitura de métricas está ligada neste ambiente? Desligada, nada é agendado nem lido. Sem isso, ligada. */
+  metricsEnabled?(): boolean
 }
