@@ -181,7 +181,25 @@ describe('instagram: métricas (Graph falsa)', () => {
     expect(instagram.measurable!({ settings: {} })).toBe(true)
   })
 
+  it('IG_INSIGHTS_ENABLED desligada (padrão): o OAuth não pede o escopo e as métricas ficam paradas', () => {
+    process.env.FACEBOOK_APP_ID = 'app'
+    const scope = () => new URL(instagram.authUrl!({ state: 's', redirectUri: 'https://api.test/cb' }).url).searchParams.get('scope')!.split(',')
+    for (const value of [undefined, '', '0', 'false']) {
+      vi.stubEnv('IG_INSIGHTS_ENABLED', value)
+      expect(scope()).not.toContain('instagram_manage_insights')
+      expect(scope()).toContain('instagram_content_publish')
+      expect(instagram.metricsEnabled!()).toBe(false)
+    }
+    for (const value of ['1', 'true']) {
+      vi.stubEnv('IG_INSIGHTS_ENABLED', value)
+      expect(scope()).toContain('instagram_manage_insights')
+      expect(instagram.metricsEnabled!()).toBe(true)
+    }
+    vi.unstubAllEnvs()
+  })
+
   it('OAuth pede o escopo de métricas, mas conectar sem ele continua valendo', async () => {
+    vi.stubEnv('IG_INSIGHTS_ENABLED', 'true')
     process.env.FACEBOOK_APP_ID = 'app'
     process.env.FACEBOOK_APP_SECRET = 'segredo'
     expect(new URL(instagram.authUrl!({ state: 's', redirectUri: 'https://api.test/cb' }).url).searchParams.get('scope')).toContain('instagram_manage_insights')
@@ -202,6 +220,7 @@ describe('instagram: métricas (Graph falsa)', () => {
     // sem a de publicar continua recusando
     vi.stubGlobal('fetch', graph(publishOnly.filter((s) => s !== 'instagram_content_publish')))
     await expect(instagram.connect!({ code: 'c', redirectUri: 'https://api.test/cb' })).rejects.toMatchObject({ kind: 'fatal' })
+    vi.unstubAllEnvs()
   })
 })
 
