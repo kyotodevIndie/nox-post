@@ -15,7 +15,7 @@ SHA="$(git rev-parse --short HEAD)"
 # A imagem roda como USER node: arquivo versionado criado com umask restrito (600) sairia ilegível no container.
 # Abre leitura só do que o git versiona (nunca .env nem chaves).
 git ls-files -z | xargs -0 chmod go+r --
-git ls-files -z | xargs -0 dirname -z -- | sort -zu | xargs -0 chmod go+rx --
+git ls-tree -r -d -z --name-only HEAD | xargs -0 -r chmod go+rx --
 
 echo "→ build $SHA"
 docker build -q -t "nox-post:$SHA" .
