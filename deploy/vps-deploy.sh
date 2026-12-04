@@ -12,6 +12,11 @@ DIR="${NOX_POST_DIR:?defina NOX_POST_DIR com a pasta da stack no servidor}"
 SHA="$(git rev-parse --short HEAD)"
 [ -z "$(git status --porcelain)" ] || { echo "Há mudanças não commitadas; commite antes." >&2; exit 1; }
 
+# A imagem roda como USER node: arquivo versionado criado com umask restrito (600) sairia ilegível no container.
+# Abre leitura só do que o git versiona (nunca .env nem chaves).
+git ls-files -z | xargs -0 chmod go+r --
+git ls-tree -r -d -z --name-only HEAD | xargs -0 -r chmod go+rx --
+
 echo "→ build $SHA"
 docker build -q -t "nox-post:$SHA" .
 
