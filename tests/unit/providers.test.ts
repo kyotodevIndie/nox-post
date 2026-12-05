@@ -144,6 +144,41 @@ describe('instagram', () => {
   })
 })
 
+describe('youtube: métricas (Data API falsa)', () => {
+  const read = () => youtube.metrics!({} as any, { accessToken: 't' }, { remoteId: 'vid1', settings: {} })
+
+  it('nasce desligada e liga por YOUTUBE_METRICS_ENABLED', () => {
+    delete process.env.YOUTUBE_METRICS_ENABLED
+    expect(youtube.metricsEnabled!()).toBe(false)
+    process.env.YOUTUBE_METRICS_ENABLED = 'true'
+    expect(youtube.metricsEnabled!()).toBe(true)
+    delete process.env.YOUTUBE_METRICS_ENABLED
+  })
+
+  it('lê visualizações, curtidas e comentários; o que a rede esconde vem null', async () => {
+    const f = vi.fn(async () => res(200, { items: [{ statistics: { viewCount: '120', likeCount: '8', commentCount: '2' } }] }))
+    vi.stubGlobal('fetch', f)
+    expect(await read()).toEqual({ status: 'ok', metrics: { views: 120, likes: 8, comments: 2, totalInteractions: 10, reach: null, saved: null, shares: null } })
+    expect((f.mock.calls[0] as any)[0]).toBe('https://www.googleapis.com/youtube/v3/videos?part=statistics&id=vid1')
+    vi.stubGlobal('fetch', vi.fn(async () => res(200, { items: [{ statistics: { viewCount: '3' } }] })))
+    expect(await read()).toMatchObject({ metrics: { views: 3, likes: null, comments: null, totalInteractions: null } })
+  })
+
+  it('vídeo apagado: unavailable; cota esgotada: unavailable só naquele retrato', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => res(200, { items: [] })))
+    expect(await read()).toEqual({ status: 'unavailable' })
+    vi.stubGlobal('fetch', vi.fn(async () => res(403, { error: { errors: [{ reason: 'quotaExceeded' }] } })))
+    expect(await read()).toEqual({ status: 'unavailable', onlyThisWindow: true })
+  })
+
+  it('limite de ritmo ou queda é erro passageiro (o worker tenta depois)', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => res(403, { error: { errors: [{ reason: 'rateLimitExceeded' }] } })))
+    await expect(read()).rejects.toMatchObject({ kind: 'transient' })
+    vi.stubGlobal('fetch', vi.fn(async () => res(503, 'down')))
+    await expect(read()).rejects.toMatchObject({ kind: 'transient' })
+  })
+})
+
 describe('instagram: métricas (Graph falsa)', () => {
   const channel = { externalId: '1789', name: 'Loja', username: 'loja', meta: { pageId: '55', scopes: ['instagram_basic', 'instagram_manage_insights'] } }
   const creds = { accessToken: 'tok' }

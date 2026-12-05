@@ -199,8 +199,8 @@ A API **nunca republica sozinha**. Se o processo cair no meio do envio, o post v
 
 ### Métricas
 
-Só **Instagram** (feed, carrossel e Reels; story fica de fora). Cada post publicado ganha três retratos: **1, 7 e 30 dias**
-depois de publicado. Nada de coleta contínua. Se a Meta recusar (limite de chamadas, instabilidade), a leitura é tentada
+**Instagram** (feed, carrossel e Reels; story fica de fora) e **YouTube** (vídeo e Shorts). Cada post publicado ganha três retratos: **1, 7 e 30 dias**
+depois de publicado. Nada de coleta contínua. Se a rede recusar (limite de chamadas, instabilidade), a leitura é tentada
 de novo nas voltas seguintes do laço (a cada 15 min) até 2 dias depois da hora do retrato; depois disso, o retrato é
 descartado.
 
@@ -218,13 +218,17 @@ descartado.
 |---|---|
 | `ok` | números lidos. Número que a rede não devolve para aquele tipo de post vem `null` |
 | `needs_scope` | o canal foi conectado sem `instagram_manage_insights`. Reconectar resolve para os próximos retratos |
-| `unavailable` | o post não existe mais na rede; os retratos seguintes do mesmo post também ficam `unavailable` |
+| `unavailable` | o post não existe mais na rede (os retratos seguintes do mesmo post também ficam `unavailable`), ou a cota do YouTube acabou (só aquele retrato; os seguintes continuam agendados) |
 
 As métricas ficam atrás da chave `IG_INSIGHTS_ENABLED` (`true` liga; **desligada por padrão**). Desligada, o OAuth do
 Instagram não pede `instagram_manage_insights`, nenhum retrato é agendado nem lido e a rota devolve a lista vazia. Post
 publicado enquanto desligada não ganha retratos depois. Canal conectado nesse período precisa reconectar após ligar.
 Ligada, o OAuth pede `instagram_manage_insights`, mas a conexão não exige: quem desmarcar continua publicando.
 `impressions` e `plays` saíram da Graph API em 2025 e não entram; `views` toma o lugar.
+
+No YouTube a chave é `YOUTUBE_METRICS_ENABLED` (mesmas regras de desligada; nenhum canal precisa reconectar). Vêm
+`views`, `likes`, `comments` e `totalInteractions` (curtidas + comentários); `reach`, `saved` e `shares` são sempre `null`.
+Curtidas ocultas ou comentários desativados também vêm `null`.
 
 ## 5. Webhooks
 
@@ -249,7 +253,7 @@ Ligada, o OAuth pede `instagram_manage_insights`, mas a conexão não exige: que
 | `post.metrics` | `{ postId, externalRef, window: 1d \| 7d \| 30d, status: ok \| needs_scope \| unavailable, metrics, collectedAt }` |
 
 `post.metrics` sai uma vez por retrato coletado (veja Métricas na seção 4). `metrics` vem `null` quando `status` não é
-`ok`. Post apagado na rede gera um evento `unavailable` para cada retrato que ainda faltava.
+`ok`. Post apagado na rede gera um evento `unavailable` para cada retrato que ainda faltava; cota esgotada, só para o retrato lido.
 
 ```json
 { "id": "uuid", "type": "post.metrics", "occurredAt": "...", "data": {

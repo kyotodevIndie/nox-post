@@ -92,6 +92,9 @@ servidor: cada conta entra com o próprio token (veja a tabela de credenciais em
 As métricas dos posts do Instagram ficam atrás da chave `IG_INSIGHTS_ENABLED`, **desligada por padrão**. Ligue com
 `IG_INSIGHTS_ENABLED=true` só depois que o app da Meta tiver `instagram_manage_insights` (veja [docs/API.md](docs/API.md)).
 
+As do YouTube (vídeo e Shorts) têm chave própria, `YOUTUBE_METRICS_ENABLED`, também desligada por padrão. Não pedem
+permissão nova: usam o `youtube.readonly` que a conexão já exige.
+
 ### Troca de domínio
 
 Os callbacks saem do `PUBLIC_URL`, então trocar o domínio quebra o login das redes se os apps não souberem do endereço

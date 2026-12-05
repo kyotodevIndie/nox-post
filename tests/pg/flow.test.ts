@@ -413,6 +413,19 @@ describe('métricas dos posts publicados', () => {
     expect(state.metricsCalls).toEqual([])
   })
 
+  it('cota esgotada: unavailable só naquele retrato; os próximos continuam agendados', async () => {
+    const id = await published()
+    state.metrics = () => ({ status: 'unavailable', onlyThisWindow: true })
+    await dueNow(id, '1d')
+    await collectMetrics(pool as any, log)
+    expect((await rows(id)).map((r) => r.status)).toEqual(['unavailable', 'pending', 'pending'])
+    expect((await metricEvents()).map((e) => [e.window, e.status])).toEqual([['1d', 'unavailable']])
+    state.metrics = () => ({ status: 'ok', metrics: NUMBERS })
+    await dueNow(id, '7d')
+    await collectMetrics(pool as any, log)
+    expect((await rows(id)).map((r) => r.status)).toEqual(['unavailable', 'ok', 'pending'])
+  })
+
   it('a Meta recusa (limite de chamadas): tenta na próxima volta, sem passar da janela + 2 dias', async () => {
     const id = await published()
     state.metrics = () => { throw new ProviderError('transient', 'instagram: limite de chamadas') }
