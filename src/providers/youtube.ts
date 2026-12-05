@@ -6,7 +6,7 @@ import { ProviderError } from '../lib/errors'
 import type { Classify } from './http'
 import { env, form, pjson, requireScopes, sleep } from './http'
 import { isVideo, mediaChunk, mediaSize } from './media'
-import type { Credentials, Provider } from './types'
+import type { Credentials, MetricsOutcome, PostMetrics, Provider } from './types'
 
 const SCOPES = ['https://www.googleapis.com/auth/youtube.upload', 'https://www.googleapis.com/auth/youtube.readonly']
 // Partes múltiplas de 256 KiB, como o YouTube exige.
@@ -23,6 +23,21 @@ const classify: Classify = (body) => {
   if (body.includes('invalidDescription')) return { kind: 'fatal', message: 'descrição inválida' }
   if (body.includes('UNAUTHENTICATED') || body.includes('Invalid Credentials')) return { kind: 'reauth', message: 'token do Google recusado' }
   return undefined
+}
+
+/** Chave das métricas (YOUTUBE_METRICS_ENABLED, desligada por padrão): cada leitura gasta cota do projeto no Google Cloud. */
+export const youtubeMetricsEnabled = () => ['1', 'true'].includes(process.env.YOUTUBE_METRICS_ENABLED ?? '')
+
+// Os contadores vêm como texto; curtidas e comentários somem da resposta quando o canal esconde ou desativa.
+const count = (v: unknown) => (typeof v === 'string' && /^\d+$/.test(v) ? Math.min(Number(v), 2_147_483_647) : null)
+
+function parseStatistics(s: any): PostMetrics {
+  const likes = count(s?.likeCount)
+  const comments = count(s?.commentCount)
+  return {
+    views: count(s?.viewCount), likes, comments, reach: null, saved: null, shares: null,
+    totalInteractions: likes === null && comments === null ? null : (likes ?? 0) + (comments ?? 0),
+  }
 }
 
 const tokenToCreds = (tok: any, prev?: Credentials) => ({
@@ -85,6 +100,25 @@ export const youtube: Provider = {
     if (post.text.length > 5000) return 'YouTube: descrição passa de 5.000 caracteres'
     if (post.settings.privacy && !['public', 'unlisted', 'private'].includes(post.settings.privacy)) return 'YouTube: privacy deve ser public, unlisted ou private'
     return null
+  },
+
+  metricsEnabled: youtubeMetricsEnabled,
+
+  // Vídeo e Shorts são o mesmo recurso. O escopo youtube.readonly já é exigido na conexão.
+  async metrics(_channel, creds, post): Promise<MetricsOutcome> {
+    const q = new URLSearchParams({ part: 'statistics', id: post.remoteId })
+    try {
+      // sem retentativa aqui: quem tenta de novo é o laço de métricas, na volta seguinte
+      const r = await pjson(`https://www.googleapis.com/youtube/v3/videos?${q}`, {
+        headers: { Authorization: `Bearer ${creds.accessToken}` }, classify, label: 'youtube: métricas', retries: 0,
+      })
+      const video = r.items?.[0]
+      return video ? { status: 'ok', metrics: parseStatistics(video.statistics) } : { status: 'unavailable' }
+    } catch (e) {
+      // Cota esgotada: este retrato fica sem números; os próximos continuam agendados.
+      if (e instanceof ProviderError && /quotaExceeded|dailyLimitExceeded/.test(String(e.detail))) return { status: 'unavailable', onlyThisWindow: true }
+      throw e
+    }
   },
 
   async publish(_channel, creds, post) {

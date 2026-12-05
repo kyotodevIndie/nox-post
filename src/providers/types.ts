@@ -77,13 +77,14 @@ export interface PostMetrics {
 /**
  * Resultado da leitura de métricas:
  * - ok: números lidos;
- * - unavailable: o post não existe mais na rede (apagado); não adianta tentar de novo;
+ * - unavailable: o post não existe mais na rede (apagado); não adianta tentar de novo. Com `onlyThisWindow`, só este
+ *   retrato ficou sem números (ex.: cota esgotada) e os próximos seguem agendados;
  * - needs_scope: o canal foi conectado sem a permissão de métricas; reconectar resolve.
  * Falha passageira (limite de chamadas, rede fora do ar) é ProviderError: o worker tenta de novo depois.
  */
 export type MetricsOutcome =
   | { status: 'ok'; metrics: PostMetrics }
-  | { status: 'unavailable' }
+  | { status: 'unavailable'; onlyThisWindow?: boolean }
   | { status: 'needs_scope' }
 
 export interface Provider {

@@ -55,7 +55,7 @@ export const metricsEvent = (r: any, externalRef: string | null) => ({
 
 /**
  * Grava o resultado de um retrato e emite `post.metrics` na mesma transação (um evento por retrato que mudou).
- * Post apagado leva junto os retratos ainda pendentes do mesmo post.
+ * Post apagado leva junto os retratos ainda pendentes do mesmo post (`onlyThisWindow` não).
  */
 async function settle(pool: Pool, row: any, outcome: MetricsOutcome) {
   const c = await pool.connect()
@@ -73,8 +73,8 @@ async function settle(pool: Pool, row: any, outcome: MetricsOutcome) {
     } else if (outcome.status === 'unavailable') {
       changed = (await c.query(
         `UPDATE post_metrics SET status = 'unavailable', collected_at = now(), last_error = NULL
-          WHERE post_id = $1 AND status = 'pending' RETURNING *`,
-        [row.post_id],
+          WHERE post_id = $1 AND status = 'pending' AND ($2::text IS NULL OR "window" = $2) RETURNING *`,
+        [row.post_id, outcome.onlyThisWindow ? row.window : null],
       )).rows
     } else {
       changed = (await c.query(
