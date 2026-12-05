@@ -8,7 +8,8 @@ import { isVideo, mediaChunk, mediaSize } from './media'
 import type { ChannelCtx, Credentials, Provider, PublishOutcome, TiktokCreator } from './types'
 
 const API = 'https://open.tiktokapis.com/v2'
-const SCOPES = ['user.info.basic', 'user.info.profile', 'video.publish', 'video.upload']
+// Só o que o Direct Post usa. O TikTok atrasa a revisão do app que pede escopo sem demonstrar (video.upload é do envio como rascunho).
+const SCOPES = ['user.info.basic', 'user.info.profile', 'video.publish']
 const MAX_SINGLE_CHUNK = 64 * 1024 * 1024
 const CHUNK = 10 * 1024 * 1024
 

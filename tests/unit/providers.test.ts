@@ -68,6 +68,11 @@ describe('validações', () => {
     const { url } = tiktok.authUrl!({ state: 's', redirectUri: 'https://api.test/oauth/tiktok/callback' })
     expect(new URL(url).searchParams.get('disable_auto_auth')).toBe('1')
   })
+  it('tiktok pede só os escopos que usa (video.upload é do envio como rascunho, que não fazemos)', () => {
+    process.env.TIKTOK_CLIENT_KEY ??= 'tk'
+    const { url } = tiktok.authUrl!({ state: 's', redirectUri: 'https://api.test/oauth/tiktok/callback' })
+    expect(new URL(url).searchParams.get('scope')!.split(',')).toEqual(['user.info.basic', 'user.info.profile', 'video.publish'])
+  })
   it('tiktok creator_info: uma chamada só, no formato da API', async () => {
     const f = vi.fn().mockResolvedValue(res(200, {
       data: {
