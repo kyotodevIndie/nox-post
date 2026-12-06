@@ -9,7 +9,17 @@ import type { ChannelCtx, ConnectedAccount, Credentials, PostInput, Provider, Pu
 
 const VERSION = '202601'
 const PERSONAL_SCOPES = ['openid', 'profile', 'w_member_social']
-const PAGE_SCOPES = [...PERSONAL_SCOPES, 'r_organization_social', 'w_organization_social', 'rw_organization_admin']
+// Só os escopos do Community Management API: o LinkedIn exige que ele seja o único produto do app, então o app da
+// página não tem login (openid/profile) nem w_member_social.
+const PAGE_SCOPES = ['r_organization_social', 'w_organization_social', 'rw_organization_admin']
+
+type App = () => { client_id: string; client_secret: string }
+const profileApp: App = () => ({ client_id: env('LINKEDIN_CLIENT_ID'), client_secret: env('LINKEDIN_CLIENT_SECRET') })
+const hasPageApp = (e: NodeJS.ProcessEnv) => !!e.LINKEDIN_PAGE_CLIENT_ID && !!e.LINKEDIN_PAGE_CLIENT_SECRET
+/** App próprio da página; sem o par completo, o mesmo do perfil (nunca mistura o ID de um com o segredo do outro). */
+const pageApp: App = () => hasPageApp(process.env)
+  ? { client_id: env('LINKEDIN_PAGE_CLIENT_ID'), client_secret: env('LINKEDIN_PAGE_CLIENT_SECRET') }
+  : profileApp()
 
 const classify: Classify = (body) => {
   if (body.includes('Unable to obtain activity')) return { kind: 'retry', message: 'LinkedIn não encontrou a atividade' }
@@ -29,22 +39,21 @@ export function fixText(text: string): string {
   return text.split(pattern).map((part, i) => part.replace(/[\\<>#~_|[\]*(){}@]/g, (c) => `\\${c}`) + (mentions[i] ?? '')).join('')
 }
 
-function authUrl(scopes: string[]) {
+function authUrl(app: App, scopes: string[]) {
   return ({ state, redirectUri }: { state: string; redirectUri: string }) => {
     const url = new URL('https://www.linkedin.com/oauth/v2/authorization')
-    url.search = form({ response_type: 'code', client_id: env('LINKEDIN_CLIENT_ID'), redirect_uri: redirectUri, state, scope: scopes.join(' ') }).toString()
+    url.search = form({ response_type: 'code', client_id: app().client_id, redirect_uri: redirectUri, state, scope: scopes.join(' ') }).toString()
     return { url: url.toString() }
   }
 }
 
-async function exchange(code: string, redirectUri: string, scopes: string[]) {
+async function exchange(app: App, code: string, redirectUri: string, scopes: string[]) {
   const tok = await pjson('https://www.linkedin.com/oauth/v2/accessToken', {
     method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, label: 'linkedin: trocar code',
-    body: form({ grant_type: 'authorization_code', code, redirect_uri: redirectUri, client_id: env('LINKEDIN_CLIENT_ID'), client_secret: env('LINKEDIN_CLIENT_SECRET') }),
+    body: form({ grant_type: 'authorization_code', code, redirect_uri: redirectUri, ...app() }),
   })
   requireScopes(scopes, tok.scope, 'linkedin')
-  const me = await pjson('https://api.linkedin.com/v2/userinfo', { headers: { Authorization: `Bearer ${tok.access_token}` }, label: 'linkedin: perfil' })
-  return { tok, me }
+  return tok
 }
 
 const toCreds = (tok: any): { credentials: Credentials; expiresAt: Date | null } => ({
@@ -53,12 +62,12 @@ const toCreds = (tok: any): { credentials: Credentials; expiresAt: Date | null }
   expiresAt: tok.expires_in ? new Date(Date.now() + tok.expires_in * 1000) : null,
 })
 
-async function refresh(creds: Credentials) {
+const refreshWith = (app: App) => async (creds: Credentials) => {
   if (!creds.refreshToken) throw new ProviderError('reauth', 'linkedin: token vencido e sem refresh token, reconecte o canal')
   const tok = await pjson('https://www.linkedin.com/oauth/v2/accessToken', {
     method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, label: 'linkedin: renovar token',
     classify: (body, status) => (status === 400 || status === 401 ? { kind: 'reauth', message: 'refresh token do LinkedIn recusado, reconecte o canal' } : undefined),
-    body: form({ grant_type: 'refresh_token', refresh_token: creds.refreshToken, client_id: env('LINKEDIN_CLIENT_ID'), client_secret: env('LINKEDIN_CLIENT_SECRET') }),
+    body: form({ grant_type: 'refresh_token', refresh_token: creds.refreshToken, ...app() }),
   })
   const out = toCreds(tok)
   out.credentials.refreshToken ??= creds.refreshToken
@@ -162,12 +171,13 @@ export const linkedin: Provider = {
   network: 'linkedin',
   label: 'LinkedIn (perfil)',
   requiredEnv: ['LINKEDIN_CLIENT_ID', 'LINKEDIN_CLIENT_SECRET'],
-  authUrl: authUrl(PERSONAL_SCOPES),
+  authUrl: authUrl(profileApp, PERSONAL_SCOPES),
   async connect({ code, redirectUri }) {
-    const { tok, me } = await exchange(code, redirectUri, PERSONAL_SCOPES)
+    const tok = await exchange(profileApp, code, redirectUri, PERSONAL_SCOPES)
+    const me = await pjson('https://api.linkedin.com/v2/userinfo', { headers: { Authorization: `Bearer ${tok.access_token}` }, label: 'linkedin: perfil' })
     return [{ externalId: me.sub, name: me.name, picture: me.picture, ...toCreds(tok) }]
   },
-  refresh,
+  refresh: refreshWith(profileApp),
   validate,
   publish: (channel, creds, post) => publish(`urn:li:person:${channel.externalId}`, creds, post, false),
   check,
@@ -177,9 +187,10 @@ export const linkedinPage: Provider = {
   network: 'linkedin-page',
   label: 'LinkedIn (página de empresa)',
   requiredEnv: ['LINKEDIN_CLIENT_ID', 'LINKEDIN_CLIENT_SECRET'],
-  authUrl: authUrl(PAGE_SCOPES),
+  configured: (e) => hasPageApp(e) || (!!e.LINKEDIN_CLIENT_ID && !!e.LINKEDIN_CLIENT_SECRET),
+  authUrl: authUrl(pageApp, PAGE_SCOPES),
   async connect({ code, redirectUri }) {
-    const { tok } = await exchange(code, redirectUri, PAGE_SCOPES)
+    const tok = await exchange(pageApp, code, redirectUri, PAGE_SCOPES)
     const acl = await pjson(
       'https://api.linkedin.com/v2/organizationalEntityAcls?q=roleAssignee&state=APPROVED&projection=(elements*(role,organizationalTarget~(localizedName,vanityName,logoV2(original~:playableStreams))))',
       { headers: rest(tok.access_token), label: 'linkedin: listar páginas' },
@@ -196,7 +207,7 @@ export const linkedinPage: Provider = {
     if (!pages.length) throw new ProviderError('fatal', 'linkedin: a conta não administra nenhuma página de empresa')
     return pages
   },
-  refresh,
+  refresh: refreshWith(pageApp),
   validate,
   publish: (channel, creds, post) => publish(`urn:li:organization:${channel.externalId}`, creds, post, true),
   check,
