@@ -92,6 +92,8 @@ export interface Provider {
   label: string
   /** Variáveis de ambiente obrigatórias; sem elas a rede fica desligada. */
   requiredEnv: string[]
+  /** Substitui a checagem de `requiredEnv` quando há mais de um conjunto de variáveis que serve. */
+  configured?(env: NodeJS.ProcessEnv): boolean
   /** Conexão por OAuth (authUrl + connect). `query` traz o resto dos parâmetros do callback (ex.: device_id do VK). */
   authUrl?(p: { state: string; redirectUri: string }): { url: string; codeVerifier?: string }
   connect?(p: { code: string; codeVerifier?: string; redirectUri: string; query?: Record<string, string> }): Promise<ConnectedAccount[]>

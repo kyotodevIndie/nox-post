@@ -9,6 +9,7 @@ import { gmb } from '../../src/providers/gmb'
 import { httpsBase, setSleep } from '../../src/providers/http'
 import { allNetworks, enabledProviders } from '../../src/providers/index'
 import { kick } from '../../src/providers/kick'
+import { linkedin, linkedinPage } from '../../src/providers/linkedin'
 import { lemmy } from '../../src/providers/lemmy'
 import { mastodon } from '../../src/providers/mastodon'
 import { bech32Decode, bech32Encode, nostr, signEvent } from '../../src/providers/nostr'
@@ -71,6 +72,13 @@ describe('registro', () => {
     expect(on).not.toContain('x')
     expect(enabledProviders({ X_CLIENT_ID: 'a', X_CLIENT_SECRET: 'b' }).map((p) => p.network)).toContain('x')
   })
+  it('linkedin-page liga com o app próprio ou com o do perfil, nunca sem par completo', () => {
+    const on = (e: Record<string, string>) => enabledProviders(e).map((p) => p.network).filter((n) => n.startsWith('linkedin'))
+    expect(on({})).toEqual([])
+    expect(on({ LINKEDIN_PAGE_CLIENT_ID: 'a' })).toEqual([])
+    expect(on({ LINKEDIN_PAGE_CLIENT_ID: 'a', LINKEDIN_PAGE_CLIENT_SECRET: 'b' })).toEqual(['linkedin-page'])
+    expect(on({ LINKEDIN_CLIENT_ID: 'a', LINKEDIN_CLIENT_SECRET: 'b' })).toEqual(['linkedin', 'linkedin-page'])
+  })
   it('toda rede conecta por OAuth ou por credenciais', () => {
     expect(allNetworks()).toHaveLength(28)
     for (const n of enabledProviders({ ...process.env, FACEBOOK_APP_ID: 'a', FACEBOOK_APP_SECRET: 'b', LINKEDIN_CLIENT_ID: 'a', LINKEDIN_CLIENT_SECRET: 'b', YOUTUBE_CLIENT_ID: 'a', YOUTUBE_CLIENT_SECRET: 'b', TIKTOK_CLIENT_KEY: 'a', TIKTOK_CLIENT_SECRET: 'b' })) {
@@ -80,6 +88,38 @@ describe('registro', () => {
   it('httpsBase só aceita HTTPS e tira a barra', () => {
     expect(httpsBase('mastodon.social/', 'instance')).toBe('https://mastodon.social')
     expect(() => httpsBase('http://x.test', 'instance')).toThrow(/HTTPS/)
+  })
+})
+
+describe('linkedin: app da página', () => {
+  const cb = { state: 's', redirectUri: 'https://api.test/oauth/linkedin-page/callback' }
+  const keys = ['LINKEDIN_CLIENT_ID', 'LINKEDIN_CLIENT_SECRET', 'LINKEDIN_PAGE_CLIENT_ID', 'LINKEDIN_PAGE_CLIENT_SECRET']
+  const set = (page: [string, string] = ['', '']) => keys.forEach((k, i) => vi.stubEnv(k, ['perfil-id', 'perfil-segredo', ...page][i]))
+  afterEach(() => vi.unstubAllEnvs())
+  const auth = (p: typeof linkedin) => new URL(p.authUrl!(cb).url).searchParams
+  const scope = 'r_organization_social,w_organization_social,rw_organization_admin'
+  const TOKEN: Route = ['POST https://www.linkedin.com/oauth/v2/accessToken', () => res(200, { access_token: 'AT', refresh_token: 'RT', scope })]
+
+  it('com chaves próprias, a página usa só elas e o perfil segue com as dele', async () => {
+    set(['pagina-id', 'pagina-segredo'])
+    expect(auth(linkedinPage).get('client_id')).toBe('pagina-id')
+    expect(auth(linkedinPage).get('scope')).toBe(scope.replaceAll(',', ' '))
+    expect(auth(linkedin).get('client_id')).toBe('perfil-id')
+    const calls = mockFetch([TOKEN, [/^GET https:\/\/api\.linkedin\.com\/v2\/organizationalEntityAcls/, () => res(200, { elements: [{ role: 'ADMINISTRATOR', organizationalTarget: 'urn:li:organization:9', 'organizationalTarget~': { localizedName: 'Padaria' } }] })]])
+    const [page] = await linkedinPage.connect!({ code: 'c', redirectUri: cb.redirectUri })
+    expect(page).toMatchObject({ externalId: '9', name: 'Padaria' })
+    await linkedinPage.refresh!({ accessToken: 'AT', refreshToken: 'RT' }, ch())
+    await linkedin.refresh!({ accessToken: 'AT', refreshToken: 'RT' }, ch())
+    const sent = calls.filter((c) => c.url.includes('accessToken')).map((c) => (c.body as Record<string, string>).client_secret)
+    expect(sent).toEqual(['pagina-segredo', 'pagina-segredo', 'perfil-segredo'])
+    expect(calls.some((c) => c.url.includes('userinfo'))).toBe(false)
+  })
+
+  it('sem o par completo, cai nas chaves do perfil', () => {
+    for (const page of [['', ''], ['pagina-id', '']] as [string, string][]) {
+      set(page)
+      expect(auth(linkedinPage).get('client_id')).toBe('perfil-id')
+    }
   })
 })
 

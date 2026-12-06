@@ -39,7 +39,7 @@ export function getProvider(network: string): Provider | undefined {
 
 /** Redes com as variáveis de ambiente preenchidas. */
 export function enabledProviders(env: NodeJS.ProcessEnv = process.env): Provider[] {
-  return Object.values(registry).filter((p) => p.requiredEnv.every((k) => !!env[k]))
+  return Object.values(registry).filter((p) => p.configured?.(env) ?? p.requiredEnv.every((k) => !!env[k]))
 }
 
 export const allNetworks = () => Object.keys(registry) as Network[]

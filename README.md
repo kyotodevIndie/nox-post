@@ -71,7 +71,8 @@ O endereço de retorno de cada rede é `PUBLIC_URL/oauth/<network>/callback`. Em
 | Rede | Onde criar | Endereço de retorno | Variáveis |
 |---|---|---|---|
 | Facebook e Instagram | [developers.facebook.com](https://developers.facebook.com/apps) → app do tipo Empresa, produtos *Facebook Login for Business* e *Instagram Graph API* | `/oauth/facebook/callback` e `/oauth/instagram/callback` | `FACEBOOK_APP_ID`, `FACEBOOK_APP_SECRET` |
-| LinkedIn | [linkedin.com/developers](https://www.linkedin.com/developers/apps) → produtos *Share on LinkedIn* e *Sign In with LinkedIn using OpenID Connect*; para páginas, *Community Management API* (pede aprovação) | `/oauth/linkedin/callback` e `/oauth/linkedin-page/callback` | `LINKEDIN_CLIENT_ID`, `LINKEDIN_CLIENT_SECRET` |
+| LinkedIn (perfil) | [linkedin.com/developers](https://www.linkedin.com/developers/apps) → produtos *Share on LinkedIn* e *Sign In with LinkedIn using OpenID Connect* | `/oauth/linkedin/callback` | `LINKEDIN_CLIENT_ID`, `LINKEDIN_CLIENT_SECRET` |
+| LinkedIn (página de empresa) | Outro app no mesmo portal, só com o produto *Community Management API* (pede aprovação e precisa ser o único produto do app) | `/oauth/linkedin-page/callback` | `LINKEDIN_PAGE_CLIENT_ID`, `LINKEDIN_PAGE_CLIENT_SECRET` (vazias: usa as do perfil) |
 | YouTube | [console.cloud.google.com](https://console.cloud.google.com) → ativar *YouTube Data API v3*, tela de consentimento, credencial *Aplicativo da Web* | `/oauth/youtube/callback` | `YOUTUBE_CLIENT_ID`, `YOUTUBE_CLIENT_SECRET` |
 | TikTok | [developers.tiktok.com](https://developers.tiktok.com) → *Login Kit* + *Content Posting API* (Direct Post) | `/oauth/tiktok/callback` | `TIKTOK_CLIENT_KEY`, `TIKTOK_CLIENT_SECRET` |
 | X | [developer.x.com](https://developer.x.com) → app com OAuth 2.0, tipo *Web App* (confidencial), permissão *Read and write* | `/oauth/x/callback` | `X_CLIENT_ID`, `X_CLIENT_SECRET` |
