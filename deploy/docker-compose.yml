@@ -2,8 +2,16 @@
 # nunca no git. Imagem construída no notebook e carregada por SSH (deploy/vps-deploy.sh); nada é puxado de registry.
 # Regras da VPS (/opt/README.md): nenhum `ports:`, limites por serviço, só a api (a porta de entrada) na rede "proxy".
 name: nox-post
+# Rotação dos logs do Docker: até 3 arquivos de 10 MB por container (sem isso o json-file cresce sem limite).
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: '10m'
+    max-file: '3'
+
 services:
   postgres:
+    logging: *default-logging
     image: postgres:16-alpine
     restart: unless-stopped
     mem_limit: 384m
@@ -20,6 +28,7 @@ services:
       retries: 30
 
   api:
+    logging: *default-logging
     image: nox-post:${NOX_POST_TAG:?}
     restart: unless-stopped
     mem_limit: 512m
