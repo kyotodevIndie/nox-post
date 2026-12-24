@@ -55,7 +55,8 @@ Redes por credenciais (o tenant manda os dados, a API confere na rede e grava ci
 | `hashnode` | `token` (Personal Access Token) | artigo em Markdown; uma conexão traz todos os blogs |
 | `wordpress` | `site`, `username`, `appPassword` (senha de aplicação, WordPress 5.6+) | post em HTML; a 1ª imagem vira destaque |
 
-Endereços de instância (`instance`, `site`, `service`) precisam ser HTTPS.
+Endereços de instância (`instance`, `site`, `service`) precisam ser HTTPS. Instâncias, relays e URLs de mídia só podem
+levar a servidores públicos, nas portas 80 e 443; o resto falha com `endereço não permitido`.
 
 ## 2. Conectar canais
 
