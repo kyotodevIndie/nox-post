@@ -11,6 +11,7 @@
     "dev": "tsx watch src/server.ts",
     "start": "node --import tsx/esm src/server.ts",
     "typecheck": "tsc --noEmit",
+    "lint": "eslint . --max-warnings=0",
     "test": "vitest run tests/unit",
     "test:pg": "vitest run tests/pg --no-file-parallelism",
     "migrate": "tsx scripts/migrate.ts",
@@ -27,9 +28,13 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@eslint/js": "^9.39.5",
     "@types/node": "^22.10.0",
     "@types/pg": "^8.11.6",
+    "eslint": "^9.39.5",
+    "globals": "^16.5.0",
     "typescript": "^5.4.5",
+    "typescript-eslint": "^8.77.0",
     "vitest": "^5.0.0"
   }
 }

@@ -69,8 +69,8 @@ export default async function publicRoutes(app: FastifyInstance) {
     reply.header('Content-Type', f.row.mime).header('Accept-Ranges', 'bytes').header('Cache-Control', 'public, max-age=86400')
     const range = /^bytes=(\d*)-(\d*)$/.exec(String(req.headers.range ?? ''))
     if (range && (range[1] || range[2])) {
-      let start = range[1] ? Number(range[1]) : Math.max(0, f.size - Number(range[2]))
-      let end = range[1] && range[2] ? Math.min(Number(range[2]), f.size - 1) : f.size - 1
+      const start = range[1] ? Number(range[1]) : Math.max(0, f.size - Number(range[2]))
+      const end = range[1] && range[2] ? Math.min(Number(range[2]), f.size - 1) : f.size - 1
       if (start > end || start >= f.size) return reply.status(416).header('Content-Range', `bytes */${f.size}`).send()
       reply.status(206).header('Content-Range', `bytes ${start}-${end}/${f.size}`).header('Content-Length', String(end - start + 1))
       return reply.send(f.stream(start, end))
