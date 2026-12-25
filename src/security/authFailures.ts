@@ -2,10 +2,30 @@
  * Tentativas com chave ou token inválido por IP (memória do processo): acima de `max` por janela, o pedido leva 429
  * antes de consultar o banco. Fecha o desvio do limite global, que conta por IP mas deixa cada chave inventada
  * custar uma consulta ao banco. Mesmo molde do `AuthFailureLimiter` do nox-pay.
+ *
+ * Todos os produtos chamam o nox-post do mesmo IP: um produto com chave velha em retry não pode derrubar os outros.
+ * Por isso chave que acertou há pouco (guardada só pelo hash, na memória) continua passando com o IP bloqueado; a
+ * chave inventada segue barrada antes do banco.
  */
+import { createHash } from 'node:crypto'
+
 export class AuthFailureLimiter {
   private hits = new Map<string, { n: number; reset: number }>()
-  constructor(private readonly max = 20, private readonly windowMs = 60_000) {}
+  private good = new Map<string, number>()
+  constructor(private readonly max = 20, private readonly windowMs = 60_000, private readonly goodMs = 600_000) {}
+  private static hash(key: string) { return createHash('sha256').update(key).digest('hex') }
+  /** Chave que acabou de ser aceita: passa mesmo com o IP bloqueado, até `goodMs`. */
+  accepted(key: string, now = Date.now()) {
+    this.good.set(AuthFailureLimiter.hash(key), now + this.goodMs)
+    if (this.good.size > 10_000) for (const [k, v] of this.good) if (v <= now) this.good.delete(k)
+  }
+  isAccepted(key: string, now = Date.now()): boolean {
+    const h = AuthFailureLimiter.hash(key)
+    const until = this.good.get(h)
+    if (until === undefined) return false
+    if (until <= now) { this.good.delete(h); return false }
+    return true
+  }
   blocked(ip: string, now = Date.now()): boolean {
     const h = this.hits.get(ip)
     return !!h && h.reset > now && h.n >= this.max

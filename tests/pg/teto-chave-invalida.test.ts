@@ -34,9 +34,19 @@ describe('teto para chave inválida por IP', () => {
     const spy = vi.spyOn(pool, 'query')
     const blocked = await get('10.0.0.1', `pnox_inventada_outra`)
     expect([blocked.statusCode, blocked.json().error.code]).toEqual([429, 'RATE_LIMITED'])
-    expect((await get('10.0.0.1', key)).statusCode).toBe(429)
     expect(spy).not.toHaveBeenCalled()
     spy.mockRestore()
+    // chave que nunca acertou neste processo, vinda do IP bloqueado, também espera
+    expect((await get('10.0.0.1', key)).statusCode).toBe(429)
+  })
+
+  it('chave válida recente do mesmo IP passa enquanto uma chave errada desse IP está bloqueada (produtos dividem o IP)', async () => {
+    expect((await get('10.0.0.6', key)).statusCode).toBe(200)
+    for (let i = 0; i < MAX; i++) await get('10.0.0.6', `pnox_velha_${i}`)
+    expect((await get('10.0.0.6', 'pnox_velha_retry')).statusCode).toBe(429)
+    expect((await get('10.0.0.6', key)).statusCode).toBe(200)
+    // chave revogada/inexistente continua barrada, e a chave boa não vale para outro valor
+    expect((await get('10.0.0.6', key + 'x')).statusCode).toBe(429)
   })
 
   it('chave válida de outro IP não é afetada (e continua válida no IP que não errou)', async () => {
