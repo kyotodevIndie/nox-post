@@ -5,6 +5,7 @@ import Fastify, { type FastifyInstance } from 'fastify'
 import { ZodError } from 'zod'
 import { createPool, type Pool } from './lib/db'
 import { AppError } from './lib/errors'
+import { AuthFailureLimiter } from './security/authFailures'
 import adminRoutes from './routes/admin'
 import apiRoutes from './routes/api'
 import publicRoutes from './routes/public'
@@ -14,7 +15,7 @@ declare module 'fastify' {
   interface FastifyInstance { db: Pool }
 }
 
-export interface BuildOptions { pool?: Pool; logger?: boolean }
+export interface BuildOptions { pool?: Pool; logger?: boolean; /** Chaves inválidas por IP e minuto antes do 429 (padrão 20). */ authFailMax?: number }
 
 /** Monta o app sem escutar porta (server.ts sobe; os testes usam inject). */
 export async function buildApp(opts: BuildOptions = {}): Promise<FastifyInstance> {
@@ -34,6 +35,7 @@ export async function buildApp(opts: BuildOptions = {}): Promise<FastifyInstance
 
   const pool = opts.pool ?? createPool({ connectionString: process.env.DATABASE_URL, max: Number(process.env.PG_POOL_MAX ?? 10) }, app.log)
   app.decorate('db', pool)
+  app.decorate('authFails', new AuthFailureLimiter(opts.authFailMax ?? 20))
   if (!opts.pool) app.addHook('onClose', async () => { await pool.end() })
 
   app.setErrorHandler((err: any, req, reply) => {
