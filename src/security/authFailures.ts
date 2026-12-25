@@ -12,11 +12,14 @@ import { createHash } from 'node:crypto'
 export class AuthFailureLimiter {
   private hits = new Map<string, { n: number; reset: number; probeAt: number }>()
   private good = new Map<string, number>()
-  constructor(private readonly max = 20, private readonly windowMs = 60_000, private readonly goodMs = 600_000, private readonly probeMs = 5_000) {}
+  private bad = new Map<string, number>()
+  constructor(private readonly max = 20, private readonly windowMs = 60_000, private readonly goodMs = 600_000, private readonly probeMs = 5_000, private readonly badMs = 300_000) {}
   private static hash(key: string) { return createHash('sha256').update(key).digest('hex') }
   /** Chave que acabou de ser aceita: passa mesmo com o IP bloqueado, até `goodMs`. */
   accepted(key: string, now = Date.now()) {
-    this.good.set(AuthFailureLimiter.hash(key), now + this.goodMs)
+    const h = AuthFailureLimiter.hash(key)
+    this.good.set(h, now + this.goodMs)
+    this.bad.delete(h)
     if (this.good.size > 10_000) for (const [k, v] of this.good) if (v <= now) this.good.delete(k)
   }
   isAccepted(key: string, now = Date.now()): boolean {
@@ -24,6 +27,18 @@ export class AuthFailureLimiter {
     const until = this.good.get(h)
     if (until === undefined) return false
     if (until <= now) { this.good.delete(h); return false }
+    return true
+  }
+  /** Chave que o banco acabou de recusar (só o hash, por `badMs`): repetir a mesma não gasta a vaga do probe. */
+  rejected(key: string, now = Date.now()) {
+    this.bad.set(AuthFailureLimiter.hash(key), now + this.badMs)
+    if (this.bad.size > 10_000) for (const [k, v] of this.bad) if (v <= now) this.bad.delete(k)
+  }
+  isRejected(key: string, now = Date.now()): boolean {
+    const h = AuthFailureLimiter.hash(key)
+    const until = this.bad.get(h)
+    if (until === undefined) return false
+    if (until <= now) { this.bad.delete(h); return false }
     return true
   }
   blocked(ip: string, now = Date.now()): boolean {

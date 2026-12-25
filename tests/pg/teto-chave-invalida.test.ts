@@ -62,6 +62,34 @@ describe('teto para chave inválida por IP', () => {
     } finally { vi.useRealTimers() }
   })
 
+  it('IP bloqueado e a chave velha repetida a cada 100 ms: ela não gasta a vaga de 5 s, e a chave boa entra dentro de 5 s', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    try {
+      const t0 = Date.now()
+      for (let i = 0; i < MAX; i++) await get('10.0.1.1', `pnox_velha_${i}`)
+      expect((await get('10.0.1.1', 'pnox_velha_0')).statusCode).toBe(429)
+      let entrou = -1
+      for (let ms = 100; ms <= 5_100 && entrou < 0; ms += 100) {
+        vi.setSystemTime(t0 + ms)
+        // o produto mal configurado insiste na chave velha; o bom tenta logo depois, a cada passo
+        expect((await get('10.0.1.1', 'pnox_velha_0')).statusCode, `a chave velha em +${ms} ms deve levar 429, sem consultar o banco`).toBe(429)
+        if ((await get('10.0.1.1', key)).statusCode === 200) entrou = ms
+      }
+      expect(entrou, 'a chave boa não entrou').toBeGreaterThan(0)
+      expect(entrou).toBeLessThanOrEqual(5_100)
+    } finally { vi.useRealTimers() }
+  })
+
+  it('a chave velha sabida só vale por alguns minutos e continua dando 401 (sem dizer se existe) com o IP livre', () => {
+    const l = new AuthFailureLimiter(2, 60_000, 600_000, 5_000, 300_000)
+    l.rejected('pnox_velha', 1000)
+    expect([l.isRejected('pnox_velha', 1001), l.isRejected('pnox_outra', 1001)]).toEqual([true, false])
+    expect(l.isRejected('pnox_velha', 301_001)).toBe(false)
+    // chave que passou a valer sai da lista de recusadas
+    l.rejected('pnox_nova', 2000); l.accepted('pnox_nova', 2001)
+    expect(l.isRejected('pnox_nova', 2002)).toBe(false)
+  })
+
   it('chave válida recente do mesmo IP passa enquanto uma chave errada desse IP está bloqueada (produtos dividem o IP)', async () => {
     expect((await get('10.0.0.6', key)).statusCode).toBe(200)
     for (let i = 0; i < MAX; i++) await get('10.0.0.6', `pnox_velha_${i}`)
