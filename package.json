@@ -12,7 +12,7 @@
     "start": "node --import tsx/esm src/server.ts",
     "typecheck": "tsc --noEmit",
     "test": "vitest run tests/unit",
-    "test:pg": "vitest run tests/pg",
+    "test:pg": "vitest run tests/pg --no-file-parallelism",
     "migrate": "tsx scripts/migrate.ts",
     "tenant:create": "tsx scripts/create-tenant.ts"
   },
