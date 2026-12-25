@@ -1,0 +1,70 @@
+import 'dotenv/config'
+import pg from 'pg'
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { buildApp } from '../../src/app'
+import { AuthFailureLimiter } from '../../src/security/authFailures'
+
+// Teto para chave inválida por IP: depois de N chaves erradas em 1 minuto o IP leva 429 antes de consultar o banco.
+const ADMIN = 'test-admin-0123456789abcdef0123456789abcdef'
+const MAX = 5
+let pool: pg.Pool
+let app: Awaited<ReturnType<typeof buildApp>>
+let key: string
+const get = (remoteAddress: string, token: string, url = '/v1/channels') =>
+  app.inject({ method: 'GET', url, remoteAddress, headers: { authorization: `Bearer ${token}` } })
+
+beforeAll(async () => {
+  process.env.ADMIN_TOKEN = ADMIN
+  process.env.SECRETS_KEY ??= 'test-0123456789abcdef0123456789abcdef'
+  pool = new pg.Pool({ connectionString: process.env.DATABASE_URL })
+})
+afterAll(async () => { await pool.end() })
+beforeEach(async () => {
+  await app?.close()
+  app = await buildApp({ pool, logger: false, authFailMax: MAX })
+  await pool.query('TRUNCATE outbound_events, posts, media, channels, oauth_states, tenants CASCADE')
+  const r = await app.inject({ method: 'POST', url: '/admin/tenants', remoteAddress: '10.9.9.9', headers: { authorization: `Bearer ${ADMIN}` }, payload: { name: 'App' } })
+  expect(r.statusCode).toBe(201)
+  key = r.json().apiKey
+})
+
+describe('teto para chave inválida por IP', () => {
+  it(`depois de ${MAX} chaves inválidas o IP leva 429 antes de consultar o banco; a chave válida desse IP também espera`, async () => {
+    for (let i = 0; i < MAX; i++) expect((await get('10.0.0.1', `pnox_inventada_${i}`)).statusCode).toBe(401)
+    const spy = vi.spyOn(pool, 'query')
+    const blocked = await get('10.0.0.1', `pnox_inventada_outra`)
+    expect([blocked.statusCode, blocked.json().error.code]).toEqual([429, 'RATE_LIMITED'])
+    expect((await get('10.0.0.1', key)).statusCode).toBe(429)
+    expect(spy).not.toHaveBeenCalled()
+    spy.mockRestore()
+  })
+
+  it('chave válida de outro IP não é afetada (e continua válida no IP que não errou)', async () => {
+    for (let i = 0; i < MAX + 3; i++) await get('10.0.0.1', `pnox_inventada_${i}`)
+    expect((await get('10.0.0.2', key)).statusCode).toBe(200)
+    expect((await get('10.0.0.2', 'pnox_errada')).statusCode).toBe(401)
+  })
+
+  it('acertos não contam: muitos pedidos válidos não travam o IP', async () => {
+    for (let i = 0; i < MAX * 3; i++) expect((await get('10.0.0.3', key)).statusCode).toBe(200)
+  })
+
+  it('vale também para o token de admin, e as duas portas dividem o mesmo teto do IP', async () => {
+    for (let i = 0; i < MAX - 1; i++) expect((await get('10.0.0.4', `errado-${i}`, '/admin/tenants')).statusCode).toBe(401)
+    expect((await get('10.0.0.4', 'pnox_errada')).statusCode).toBe(401)
+    const spy = vi.spyOn(pool, 'query')
+    expect([(await get('10.0.0.4', ADMIN, '/admin/tenants')).statusCode, (await get('10.0.0.4', 'outro-errado', '/admin/tenants')).statusCode]).toEqual([429, 429])
+    expect(spy).not.toHaveBeenCalled()
+    spy.mockRestore()
+    expect((await get('10.0.0.5', ADMIN, '/admin/tenants')).statusCode).toBe(200)
+  })
+
+  it('a janela vence: passado 1 minuto o IP volta a ser atendido', () => {
+    const l = new AuthFailureLimiter(2, 60_000)
+    l.fail('ip', 1000); l.fail('ip', 1001)
+    expect(l.blocked('ip', 1002)).toBe(true)
+    expect(l.blocked('ip', 61_002)).toBe(false)
+    l.fail('ip', 61_003)
+    expect(l.blocked('ip', 61_004)).toBe(false)
+  })
+})
