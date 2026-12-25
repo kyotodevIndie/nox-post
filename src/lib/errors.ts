@@ -23,8 +23,8 @@ export class ProviderError extends Error {
  */
 const FRAMEWORK_MESSAGES: Record<number, string> = {
   400: 'requisição inválida',
-  401: 'não autenticado',
-  403: 'acesso negado',
+  401: 'Entre de novo.',
+  403: 'Sem permissão.',
   404: 'rota não encontrada',
   405: 'método não permitido',
   408: 'o pedido demorou demais',
