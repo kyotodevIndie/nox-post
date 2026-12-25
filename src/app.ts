@@ -52,6 +52,9 @@ export async function buildApp(opts: BuildOptions = {}): Promise<FastifyInstance
 
   app.setNotFoundHandler((_req, reply) => reply.status(404).send({ error: { code: 'NOT_FOUND', message: frameworkMessage(404) } }))
 
+  // A raiz do endereço (quem abre no navegador): uma linha, sem versão nem dado interno. As outras rotas desconhecidas dão o 404 acima.
+  app.get('/', async (_req, reply) => reply.type('text/plain; charset=utf-8').send('nox-post: serviço interno da NoxLabs'))
+
   await app.register(publicRoutes)
   await app.register(adminRoutes)
   await app.register(apiRoutes)
