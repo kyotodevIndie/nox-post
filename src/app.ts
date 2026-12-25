@@ -8,6 +8,7 @@ import { AppError } from './lib/errors'
 import adminRoutes from './routes/admin'
 import apiRoutes from './routes/api'
 import publicRoutes from './routes/public'
+import { trustProxySetting } from './lib/trustProxy'
 
 declare module 'fastify' {
   interface FastifyInstance { db: Pool }
@@ -19,7 +20,7 @@ export interface BuildOptions { pool?: Pool; logger?: boolean }
 export async function buildApp(opts: BuildOptions = {}): Promise<FastifyInstance> {
   const isProd = process.env.NODE_ENV === 'production'
   const app = Fastify({
-    trustProxy: process.env.TRUST_PROXY === '1',
+    trustProxy: trustProxySetting(),
     genReqId: () => randomUUID(),
     bodyLimit: 1024 * 1024,
     logger: opts.logger === false ? false : isProd ? { level: 'warn' } : { level: process.env.LOG_LEVEL ?? 'info' },
