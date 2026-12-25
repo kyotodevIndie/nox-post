@@ -10,9 +10,9 @@
 import { createHash } from 'node:crypto'
 
 export class AuthFailureLimiter {
-  private hits = new Map<string, { n: number; reset: number }>()
+  private hits = new Map<string, { n: number; reset: number; probeAt: number }>()
   private good = new Map<string, number>()
-  constructor(private readonly max = 20, private readonly windowMs = 60_000, private readonly goodMs = 600_000) {}
+  constructor(private readonly max = 20, private readonly windowMs = 60_000, private readonly goodMs = 600_000, private readonly probeMs = 5_000) {}
   private static hash(key: string) { return createHash('sha256').update(key).digest('hex') }
   /** Chave que acabou de ser aceita: passa mesmo com o IP bloqueado, até `goodMs`. */
   accepted(key: string, now = Date.now()) {
@@ -30,10 +30,20 @@ export class AuthFailureLimiter {
     const h = this.hits.get(ip)
     return !!h && h.reset > now && h.n >= this.max
   }
+  /**
+   * IP bloqueado e chave fora do cache (produto que posta de hora em hora, ou nox-post recém-reiniciado): deixa 1 pedido
+   * por IP a cada `probeMs` chegar ao banco, para a chave válida entrar. O custo no banco fica limitado a isso.
+   */
+  probe(ip: string, now = Date.now()): boolean {
+    const h = this.hits.get(ip)
+    if (!h || h.probeAt > now) return false
+    h.probeAt = now + this.probeMs
+    return true
+  }
   fail(ip: string, now = Date.now()) {
     const h = this.hits.get(ip)
-    if (!h || h.reset <= now) this.hits.set(ip, { n: 1, reset: now + this.windowMs })
-    else h.n++
+    if (!h || h.reset <= now) this.hits.set(ip, { n: 1, reset: now + this.windowMs, probeAt: 0 })
+    else if (++h.n === this.max) h.probeAt = now + this.probeMs
     if (this.hits.size > 10_000) for (const [k, v] of this.hits) if (v.reset <= now) this.hits.delete(k)
   }
 }

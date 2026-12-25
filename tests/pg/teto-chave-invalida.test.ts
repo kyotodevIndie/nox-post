@@ -36,8 +36,30 @@ describe('teto para chave inválida por IP', () => {
     expect([blocked.statusCode, blocked.json().error.code]).toEqual([429, 'RATE_LIMITED'])
     expect(spy).not.toHaveBeenCalled()
     spy.mockRestore()
-    // chave que nunca acertou neste processo, vinda do IP bloqueado, também espera
+    // chave que nunca acertou neste processo, vinda do IP bloqueado, também espera (até a próxima vaga de 5 s)
     expect((await get('10.0.0.1', key)).statusCode).toBe(429)
+  })
+
+  it('IP bloqueado e cache vazio (reinício, ou produto que posta de hora em hora): a chave válida entra em até 5 s; a inventada segue 429', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    try {
+      const t0 = Date.now()
+      for (let i = 0; i < MAX; i++) await get('10.0.0.7', `pnox_velha_${i}`)
+      expect((await get('10.0.0.7', key)).statusCode).toBe(429)
+      vi.setSystemTime(t0 + 5_100)
+      const spy = vi.spyOn(pool, 'query')
+      expect((await get('10.0.0.7', key)).statusCode).toBe(200) // a vaga de 1 pedido por IP
+      expect(spy).toHaveBeenCalled()
+      spy.mockClear()
+      expect((await get('10.0.0.7', 'pnox_velha_retry')).statusCode).toBe(429) // sem vaga: nem chega ao banco
+      expect(spy).not.toHaveBeenCalled()
+      spy.mockRestore()
+      expect((await get('10.0.0.7', key)).statusCode).toBe(200) // já no cache
+      // vaga com chave inventada: chega ao banco, leva 401 e a próxima vaga só 5 s depois
+      vi.setSystemTime(t0 + 10_200)
+      expect((await get('10.0.0.7', 'pnox_outra_velha')).statusCode).toBe(401)
+      expect((await get('10.0.0.7', 'pnox_outra_velha2')).statusCode).toBe(429)
+    } finally { vi.useRealTimers() }
   })
 
   it('chave válida recente do mesmo IP passa enquanto uma chave errada desse IP está bloqueada (produtos dividem o IP)', async () => {

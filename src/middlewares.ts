@@ -20,7 +20,7 @@ const bearer = (req: FastifyRequest) => {
 export async function requireTenant(req: FastifyRequest, _reply: FastifyReply) {
   const fails = req.server.authFails
   const key = bearer(req)
-  if (fails.blocked(req.ip) && !(key && fails.isAccepted(key))) throw tooMany()
+  if (fails.blocked(req.ip) && !(key && fails.isAccepted(key)) && !fails.probe(req.ip)) throw tooMany()
   const tenant = key ? await tenantByKey(req.server.db, key) : null
   if (!tenant) { fails.fail(req.ip); throw new AppError(401, 'UNAUTHORIZED', 'chave de API inválida') }
   fails.accepted(key!)
