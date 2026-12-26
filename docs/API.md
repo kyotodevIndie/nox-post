@@ -69,7 +69,7 @@ Mande a pessoa para `url`. Depois de autorizar, a rede volta para a API, que gra
 `returnUrl` (ou o `oauthReturnUrl` do tenant) com:
 
 - sucesso: `?status=ok&network=instagram&channels=<id>,<id>&ref=persona-42`
-- erro: `?status=error&network=instagram&error=<mensagem>&ref=persona-42`
+- erro: `?status=error&network=instagram&error=<mensagem em português, para mostrar à pessoa>&code=<código curto>&ref=persona-42` (`code`: `access_denied` e parecidos quando a pessoa cancela ou não dá permissão; `provider_transient` ou `provider_fatal` quando a rede não respondeu direito; o texto cru da rede fica só no log do servidor)
 
 Sem URL de retorno, a API mostra uma página simples de "Conta conectada". O link vale 1 hora e é de uso único.
 `ref` é livre (ex.: id da persona) e fica gravado no canal. Reconectar a mesma conta atualiza o canal existente.

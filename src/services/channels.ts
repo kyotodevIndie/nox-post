@@ -36,10 +36,16 @@ export async function startConnect(db: Db, tenantId: string, p: { network: strin
   return { url, state }
 }
 
-export interface CallbackResult { returnUrl: string | null; channels: any[]; error?: string; ref: string | null }
+export interface CallbackResult { returnUrl: string | null; channels: any[]; error?: string; /** Código curto da causa (vai na returnUrl e no log); nunca o texto cru da rede. */ code?: string; ref: string | null }
+
+export const CONNECT_DENIED = 'Você cancelou ou não deu permissão. Tente de novo.'
+export const CONNECT_NETWORK = 'A rede não respondeu agora. Tente de novo em instantes.'
+/** Código da rede (ex.: access_denied) só passa se tiver a cara de um código; qualquer outra coisa vira `unknown`. */
+const safeCode = (raw: unknown) => (typeof raw === 'string' && /^[\w.-]{1,60}$/.test(raw) ? raw : 'unknown')
+type ConnectLog = { warn: (obj: object, msg: string) => void }
 
 /** Consome o state (uso único), troca o code e grava/atualiza um canal por conta devolvida pela rede. */
-export async function finishConnect(pool: Pool, network: string, q: { code?: string; state?: string; error?: string; error_description?: string }): Promise<CallbackResult> {
+export async function finishConnect(pool: Pool, network: string, q: { code?: string; state?: string; error?: string; error_description?: string }, log?: ConnectLog): Promise<CallbackResult> {
   if (!q.state) throw new AppError(400, 'STATE_MISSING', 'state ausente')
   const st = (await pool.query(
     `DELETE FROM oauth_states s USING tenants t
@@ -49,7 +55,11 @@ export async function finishConnect(pool: Pool, network: string, q: { code?: str
   )).rows[0]
   if (!st) throw new AppError(400, 'STATE_INVALID', 'link de conexão vencido ou já usado; comece de novo')
   const returnUrl: string | null = st.return_url ?? st.tenant_return_url ?? null
-  if (q.error || !q.code) return { returnUrl, channels: [], ref: st.ref, error: q.error_description || q.error || 'autorização cancelada' }
+  if (q.error || !q.code) {
+    // Recusa ou cancelamento na tela da rede: o cliente vê só a frase em português; o que a rede disse fica no log.
+    log?.warn({ network, error: q.error, description: String(q.error_description ?? '').slice(0, 300) }, 'conexão do canal recusada na rede')
+    return { returnUrl, channels: [], ref: st.ref, error: CONNECT_DENIED, code: safeCode(q.error ?? 'cancelled') }
+  }
 
   const provider = enabledProvider(network)
   if (!provider.connect) throw new AppError(400, 'CREDENTIALS_REQUIRED', `${network} não conecta por OAuth`)
@@ -57,7 +67,10 @@ export async function finishConnect(pool: Pool, network: string, q: { code?: str
   try {
     accounts = await provider.connect({ code: q.code, codeVerifier: st.code_verifier ?? undefined, redirectUri: redirectUriFor(network), query: q as Record<string, string> })
   } catch (e) {
-    if (e instanceof ProviderError) return { returnUrl, channels: [], ref: st.ref, error: e.message }
+    if (e instanceof ProviderError) {
+      log?.warn({ network, kind: e.kind, reason: e.message.slice(0, 300) }, 'a rede recusou a conexão do canal')
+      return { returnUrl, channels: [], ref: st.ref, error: e.kind === 'reauth' ? CONNECT_DENIED : CONNECT_NETWORK, code: `provider_${e.kind}` }
+    }
     throw e
   }
   const channels = await saveAccounts(pool, st.tenant_id, network, st.ref, accounts)

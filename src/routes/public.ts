@@ -46,13 +46,13 @@ export default async function publicRoutes(app: FastifyInstance) {
     if (!allNetworks().includes(network as any)) throw new AppError(404, 'NETWORK_NOT_FOUND', 'rede desconhecida')
     let result
     try {
-      result = await finishConnect(app.db, network, req.query as any)
+      result = await finishConnect(app.db, network, req.query as any, req.log)
     } catch (e) {
       if (e instanceof AppError) return reply.status(e.status).type('text/html').send(page('Não deu para conectar', e.message))
       throw e
     }
     const params: Record<string, string> = result.error
-      ? { status: 'error', network, error: result.error }
+      ? { status: 'error', network, error: result.error, ...(result.code && { code: result.code }) }
       : { status: 'ok', network, channels: result.channels.map((c) => c.id).join(',') }
     if (result.ref) params.ref = result.ref
     if (result.returnUrl) return reply.redirect(withParams(result.returnUrl, params))
