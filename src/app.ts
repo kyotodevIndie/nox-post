@@ -4,7 +4,7 @@ import rateLimit from '@fastify/rate-limit'
 import Fastify, { type FastifyInstance } from 'fastify'
 import { ZodError } from 'zod'
 import { createPool, type Pool } from './lib/db'
-import { AppError } from './lib/errors'
+import { AppError, frameworkMessage } from './lib/errors'
 import { AuthFailureLimiter } from './security/authFailures'
 import adminRoutes from './routes/admin'
 import apiRoutes from './routes/api'
@@ -43,10 +43,17 @@ export async function buildApp(opts: BuildOptions = {}): Promise<FastifyInstance
     if (err instanceof ZodError) {
       return reply.status(400).send({ error: { code: 'VALIDATION', message: 'dados inválidos', details: { issues: err.issues.map((i) => ({ path: i.path.join('.'), message: i.message })) } } })
     }
-    if (err.statusCode && err.statusCode < 500) return reply.status(err.statusCode).send({ error: { code: err.code ?? 'BAD_REQUEST', message: err.message } })
+    // Erro do próprio Fastify (JSON quebrado, corpo grande, tipo de conteúdo, limite de pedidos): mensagem em português;
+    // o detalhe em inglês do framework fica só no log.
+    if (err.statusCode && err.statusCode >= 400 && err.statusCode < 500) {
+      req.log.info({ err }, 'erro do framework')
+      return reply.status(err.statusCode).send({ error: { code: err.statusCode === 429 ? 'RATE_LIMITED' : err.code ?? 'BAD_REQUEST', message: frameworkMessage(err.statusCode) } })
+    }
     req.log.error({ err }, 'erro interno')
     return reply.status(500).send({ error: { code: 'INTERNAL', message: 'erro interno' } })
   })
+
+  app.setNotFoundHandler((_req, reply) => reply.status(404).send({ error: { code: 'NOT_FOUND', message: frameworkMessage(404) } }))
 
   await app.register(publicRoutes)
   await app.register(adminRoutes)
