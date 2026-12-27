@@ -18,7 +18,7 @@ describe('página pública na raiz', () => {
     expect(r.headers['content-type']).toContain('text/html')
     expect(r.headers['x-powered-by']).toBeUndefined()
     expect(r.body).toMatch(/<html lang="pt-BR">/)
-    expect(r.body).toMatch(/<div class="en" id="en" lang="en">/)
+    expect(r.body).toMatch(/<div class="en" lang="en">/)
     expect(r.body).toMatch(/<link rel="canonical" href="https:\/\/post\.noxlabs\.com\.br\/">/)
     for (const rede of ['Instagram', 'Facebook', 'TikTok']) expect(r.body).toContain(rede)
     expect(r.body).not.toMatch(/version|fastify|postgres|tenant|ADMIN_TOKEN|SECRETS_KEY/i)
@@ -31,11 +31,11 @@ describe('página pública na raiz', () => {
     expect(rodape).toContain('<a href="https://noxlabs.com.br/exclusao-de-dados.html">Exclusão de dados / Data deletion</a>')
     expect(r.body).toContain('mailto:contato@noxlabs.com.br')
   })
-  it('página enxuta: botão para a demonstração nos dois idiomas, sem cards de recursos', async () => {
+  it('página simples no estilo do /demo/: botão para a demonstração nos dois idiomas, sem seções de recursos', async () => {
     const r = await app.inject({ method: 'GET', url: '/' })
     expect(r.body).toContain('<a class="botao" href="/demo/">Ver demonstração</a>')
     expect(r.body).toContain('<a class="botao" href="/demo/">See demo</a>')
-    expect(r.body).not.toMatch(/class="grade"|Para quem é|O que ele faz/)
+    expect(r.body).not.toMatch(/class="grade"|Para quem é|O que ele faz|<section/)
   })
   it('favicon.svg é o do noxlabs.com.br, e a página aponta para ele', async () => {
     const r = await app.inject({ method: 'GET', url: '/favicon.svg' })
