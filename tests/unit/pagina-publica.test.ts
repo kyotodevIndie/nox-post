@@ -31,6 +31,12 @@ describe('página pública na raiz', () => {
     expect(rodape).toContain('<a href="https://noxlabs.com.br/exclusao-de-dados.html">Exclusão de dados / Data deletion</a>')
     expect(r.body).toContain('mailto:contato@noxlabs.com.br')
   })
+  it('página enxuta: botão para a demonstração nos dois idiomas, sem cards de recursos', async () => {
+    const r = await app.inject({ method: 'GET', url: '/' })
+    expect(r.body).toContain('<a class="botao" href="/demo/">Ver demonstração</a>')
+    expect(r.body).toContain('<a class="botao" href="/demo/">See demo</a>')
+    expect(r.body).not.toMatch(/class="grade"|Para quem é|O que ele faz/)
+  })
   it('favicon.svg é o do noxlabs.com.br, e a página aponta para ele', async () => {
     const r = await app.inject({ method: 'GET', url: '/favicon.svg' })
     expect(r.statusCode).toBe(200)

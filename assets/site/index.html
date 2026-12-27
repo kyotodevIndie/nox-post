@@ -37,14 +37,10 @@ header .wrap{display:flex;align-items:center;justify-content:space-between;gap:1
 .abre{padding:56px 0 40px;border-bottom:1px solid var(--linha)}
 .rotulo{margin:0 0 12px;font-size:13px;letter-spacing:.14em;text-transform:uppercase;color:var(--cinza)}
 h1,.h1{margin:0 0 16px;font-size:clamp(36px,7vw,64px);line-height:1.05;letter-spacing:-.02em;color:var(--texto);font-weight:700}
-.abre p.lead{margin:0;max-width:40rem;font-size:clamp(17px,2.4vw,20px)}
+.abre p.lead{margin:0 0 20px;max-width:40rem;font-size:clamp(17px,2.4vw,20px)}
 section.bloco{padding:44px 0;border-bottom:1px solid var(--linha)}
 h2{margin:0 0 16px;font-size:clamp(24px,4vw,32px);line-height:1.2;color:var(--texto);letter-spacing:-.01em}
-h3{margin:0 0 6px;font-size:17px;color:var(--texto)}
 p{margin:0 0 12px;max-width:44rem}
-.grade{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px;margin:20px 0 0;padding:0;list-style:none}
-.grade li{background:var(--papel);border:1px solid var(--linha);border-radius:14px;padding:20px}
-.grade li p{margin:0;font-size:15px}
 ol.passos{margin:16px 0 0;padding-left:22px;max-width:44rem}
 ol.passos li{margin:0 0 10px;padding-left:4px}
 .botao{display:inline-block;margin-top:8px;padding:12px 20px;border:1px solid var(--texto);border-radius:999px;text-decoration:none;font-weight:600}
@@ -71,45 +67,26 @@ footer p{margin:0 0 6px}
 <p class="rotulo">Um produto da NoxLabs</p>
 <h1>Publique e agende posts nas suas redes sociais.</h1>
 <p class="lead">O Nox Post é o serviço de publicação da NoxLabs. Ele conecta as suas contas do Instagram, do Facebook e do TikTok e publica ou agenda posts nelas, a partir dos aplicativos da NoxLabs.</p>
-</section>
-
-<section class="bloco" aria-labelledby="para-quem">
-<h2 id="para-quem">Para quem é</h2>
-<p>Para empresas, agências e criadores que usam os aplicativos da NoxLabs para cuidar das redes sociais e querem publicar sem abrir cada rede, uma por uma.</p>
+<a class="botao" href="/demo/">Ver demonstração</a>
 </section>
 
 <section class="bloco" aria-labelledby="como-conecta">
 <h2 id="como-conecta">Como conectar uma conta</h2>
 <ol class="passos">
-<li>No aplicativo da NoxLabs, escolha a rede: Instagram, Facebook ou TikTok.</li>
-<li>Você vai para a tela de login da própria rede (a Meta, no caso do Instagram e do Facebook, e o TikTok) e aprova as permissões pedidas. O Nox Post não vê nem guarda a sua senha.</li>
-<li>A conta conectada aparece no aplicativo, pronta para publicar ou agendar.</li>
+<li>No aplicativo, escolha Instagram, Facebook ou TikTok.</li>
+<li>Entre na tela de login da própria rede e aprove o acesso. O Nox Post não vê a sua senha.</li>
+<li>Pronto: a conta aparece para publicar ou agendar.</li>
 </ol>
-<p>No Instagram, a conta precisa ser profissional e estar ligada a uma Página do Facebook. No Facebook, uma conexão traz as Páginas que você autorizar.</p>
-</section>
-
-<section class="bloco" aria-labelledby="recursos">
-<h2 id="recursos">O que ele faz</h2>
-<ul class="grade">
-<li><h3>Agendamento</h3><p>Escolha o dia e a hora. O post sai sozinho no horário marcado.</p></li>
-<li><h3>Instagram</h3><p>Foto, carrossel (de 2 a 10 itens), Reels e Stories.</p></li>
-<li><h3>Facebook</h3><p>Texto, link, fotos e vídeo nas Páginas que você administra.</p></li>
-<li><h3>TikTok</h3><p>Publica um vídeo na conta conectada, só com as opções de privacidade que o TikTok libera para essa conta.</p></li>
-<li><h3>Status de cada post</h3><p>O aplicativo fica sabendo quando o post foi publicado ou quando falhou, com o motivo.</p></li>
-<li><h3>Conexão em dia</h3><p>Nas redes que permitem, como o TikTok, o acesso é renovado antes de vencer. Se a rede pedir uma nova autorização, o aplicativo avisa.</p></li>
-</ul>
 </section>
 
 <section class="bloco" aria-labelledby="dados">
 <h2 id="dados">Seus dados</h2>
-<p>O acesso que a rede libera fica guardado cifrado (AES-256-GCM) e só é usado para publicar o que você mandou e acompanhar o resultado.</p>
-<p>Você pode desconectar uma conta a qualquer momento pelo aplicativo: a conexão é desligada e os posts agendados nela são cancelados. No TikTok, desconectar também revoga a autorização. Também dá para remover o acesso nas configurações da própria rede.</p>
-<p>Detalhes na <a href="https://noxlabs.com.br/privacidade.html">Política de Privacidade</a>. Para apagar os seus dados, veja <a href="https://noxlabs.com.br/exclusao-de-dados.html">Exclusão de dados</a>.</p>
+<p>O acesso que a rede libera fica guardado cifrado e só é usado para publicar o que você mandou.</p>
+<p>Você pode desconectar quando quiser. Veja a <a href="https://noxlabs.com.br/privacidade.html">Política de Privacidade</a> e a página de <a href="https://noxlabs.com.br/exclusao-de-dados.html">Exclusão de dados</a>.</p>
 </section>
 
 <section class="bloco" aria-labelledby="contato">
 <h2 id="contato">Contato</h2>
-<p>Dúvidas, suporte ou pedidos sobre os seus dados:</p>
 <a class="botao" href="mailto:contato@noxlabs.com.br">contato@noxlabs.com.br</a>
 </section>
 </div>
@@ -120,45 +97,26 @@ footer p{margin:0 0 6px}
 <p class="rotulo">A NoxLabs product</p>
 <h2 class="h1">Publish and schedule posts on your social accounts.</h2>
 <p class="lead">Nox Post is the NoxLabs publishing service. It connects your Instagram, Facebook and TikTok accounts and publishes or schedules posts on them from NoxLabs apps.</p>
-</section>
-
-<section class="bloco" aria-labelledby="en-who">
-<h2 id="en-who">Who it is for</h2>
-<p>Businesses, agencies and creators who use NoxLabs apps to manage their social media and want to publish without opening each network one by one.</p>
+<a class="botao" href="/demo/">See demo</a>
 </section>
 
 <section class="bloco" aria-labelledby="en-connect">
 <h2 id="en-connect">How to connect an account</h2>
 <ol class="passos">
-<li>In the NoxLabs app, choose the network: Instagram, Facebook or TikTok.</li>
-<li>You are taken to the network's own login screen (Meta for Instagram and Facebook, and TikTok) and approve the requested permissions. Nox Post never sees or stores your password.</li>
-<li>The connected account shows up in the app, ready to publish or schedule.</li>
+<li>In the app, choose Instagram, Facebook or TikTok.</li>
+<li>Sign in on the network's own login screen and approve access. Nox Post never sees your password.</li>
+<li>Done: the account is ready to publish or schedule.</li>
 </ol>
-<p>On Instagram, the account must be a professional account linked to a Facebook Page. On Facebook, one connection brings the Pages you authorize.</p>
-</section>
-
-<section class="bloco" aria-labelledby="en-features">
-<h2 id="en-features">What it does</h2>
-<ul class="grade">
-<li><h3>Scheduling</h3><p>Pick the day and time. The post goes out on its own at the scheduled time.</p></li>
-<li><h3>Instagram</h3><p>Photo, carousel (2 to 10 items), Reels and Stories.</p></li>
-<li><h3>Facebook</h3><p>Text, link, photos and video on the Pages you manage.</p></li>
-<li><h3>TikTok</h3><p>Publishes a video to the connected account, using only the privacy options TikTok allows for that account.</p></li>
-<li><h3>Status of each post</h3><p>The app is told when a post was published or when it failed, with the reason.</p></li>
-<li><h3>Connection kept up to date</h3><p>On networks that allow it, such as TikTok, access is renewed before it expires. If the network asks for a new authorization, the app lets you know.</p></li>
-</ul>
 </section>
 
 <section class="bloco" aria-labelledby="en-data">
 <h2 id="en-data">Your data</h2>
-<p>The access granted by the network is stored encrypted (AES-256-GCM) and is used only to publish what you sent and to follow the result.</p>
-<p>You can disconnect an account at any time in the app: the connection is turned off and its scheduled posts are cancelled. On TikTok, disconnecting also revokes the authorization. You can also remove access in the network's own settings.</p>
-<p>Details in the <a href="https://noxlabs.com.br/privacidade.html">Privacy Policy</a> (in Portuguese). To delete your data, see <a href="https://noxlabs.com.br/exclusao-de-dados.html">Data deletion</a>.</p>
+<p>The access granted by the network is stored encrypted and used only to publish what you sent.</p>
+<p>You can disconnect at any time. See the <a href="https://noxlabs.com.br/privacidade.html">Privacy Policy</a> and the <a href="https://noxlabs.com.br/exclusao-de-dados.html">Data deletion</a> page.</p>
 </section>
 
 <section class="bloco" aria-labelledby="en-contact">
 <h2 id="en-contact">Contact</h2>
-<p>Questions, support or requests about your data:</p>
 <a class="botao" href="mailto:contato@noxlabs.com.br">contato@noxlabs.com.br</a>
 </section>
 </div>
