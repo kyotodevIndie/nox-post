@@ -28,21 +28,21 @@ const expectPt = (res: { statusCode: number; json: () => any; body: string }, st
 
 describe('erros do Fastify em português', () => {
   it('rota que não existe: 404 NOT_FOUND', async () => {
-    expectPt(await app.inject({ method: 'GET', url: '/v1/nao-existe', headers: auth() }), 404, 'NOT_FOUND', 'rota não encontrada')
-    expectPt(await app.inject({ method: 'POST', url: '/nada' }), 404, 'NOT_FOUND', 'rota não encontrada')
+    expectPt(await app.inject({ method: 'GET', url: '/v1/nao-existe', headers: auth() }), 404, 'NOT_FOUND', 'Página não encontrada.')
+    expectPt(await app.inject({ method: 'POST', url: '/nada' }), 404, 'NOT_FOUND', 'Página não encontrada.')
   })
 
   it('JSON quebrado: 400, sem o "Unexpected token" do framework', async () => {
     const res = await app.inject({ method: 'POST', url: '/v1/posts', headers: { ...auth(), 'content-type': 'application/json' }, payload: '{"text": ' })
     expect(res.statusCode).toBe(400)
-    expect(res.json().error.message).toBe('requisição inválida')
+    expect(res.json().error.message).toBe('Pedido inválido.')
     expect(res.body).not.toMatch(EN)
   })
 
   it('corpo acima do limite: 413', async () => {
     const res = await app.inject({ method: 'POST', url: '/v1/posts', headers: { ...auth(), 'content-type': 'application/json' }, payload: JSON.stringify({ text: 'x'.repeat(1024 * 1024 + 10) }) })
     expect(res.statusCode).toBe(413)
-    expect(res.json().error.message).toBe('corpo grande demais')
+    expect(res.json().error.message).toBe('Arquivo grande demais.')
     expect(res.body).not.toMatch(EN)
   })
 
@@ -51,7 +51,7 @@ describe('erros do Fastify em português', () => {
     let last: any
     for (let i = 0; i < 605; i++) last = await limited.inject({ method: 'GET', url: '/favicon.ico', remoteAddress: '10.7.7.7' })
     await limited.close()
-    expectPt(last, 429, 'RATE_LIMITED', 'muitas requisições; tente de novo em instantes')
+    expectPt(last, 429, 'RATE_LIMITED', 'Muitas tentativas. Tente de novo em instantes.')
   })
 
   it('os erros do próprio app continuam como eram (validação e domínio)', async () => {
