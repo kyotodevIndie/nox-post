@@ -28,8 +28,8 @@ const expectPt = (res: { statusCode: number; json: () => any; body: string }, st
 
 describe('erros do Fastify em português', () => {
   it('rota que não existe: 404 NOT_FOUND', async () => {
-    expectPt(await app.inject({ method: 'GET', url: '/v1/nao-existe', headers: auth() }), 404, 'NOT_FOUND', 'Página não encontrada.')
-    expectPt(await app.inject({ method: 'POST', url: '/nada' }), 404, 'NOT_FOUND', 'Página não encontrada.')
+    expectPt(await app.inject({ method: 'GET', url: '/v1/nao-existe', headers: auth() }), 404, 'NOT_FOUND', 'Endereço não encontrado.')
+    expectPt(await app.inject({ method: 'POST', url: '/nada' }), 404, 'NOT_FOUND', 'Endereço não encontrado.')
   })
 
   it('JSON quebrado: 400, sem o "Unexpected token" do framework', async () => {
@@ -42,7 +42,7 @@ describe('erros do Fastify em português', () => {
   it('corpo acima do limite: 413', async () => {
     const res = await app.inject({ method: 'POST', url: '/v1/posts', headers: { ...auth(), 'content-type': 'application/json' }, payload: JSON.stringify({ text: 'x'.repeat(1024 * 1024 + 10) }) })
     expect(res.statusCode).toBe(413)
-    expect(res.json().error.message).toBe('Arquivo grande demais.')
+    expect(res.json().error.message).toBe('Conteúdo grande demais.')
     expect(res.body).not.toMatch(EN)
   })
 

@@ -9,8 +9,8 @@ describe('mapa de mensagens dos erros do Fastify', () => {
     expect(frameworkMessage(400)).toBe('Pedido inválido.')
     expect(frameworkMessage(401)).toBe('Entre de novo.')
     expect(frameworkMessage(403)).toBe('Sem permissão.')
-    expect(frameworkMessage(404)).toBe('Página não encontrada.')
-    expect(frameworkMessage(413)).toBe('Arquivo grande demais.')
+    expect(frameworkMessage(404)).toBe('Endereço não encontrado.')
+    expect(frameworkMessage(413)).toBe('Conteúdo grande demais.')
     expect(frameworkMessage(429)).toBe('Muitas tentativas. Tente de novo em instantes.')
   })
   it('status sem texto próprio cai no 400', () => {
