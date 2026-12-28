@@ -16,3 +16,21 @@ export class ProviderError extends Error {
     super(message)
   }
 }
+
+/**
+ * Mensagens em português para os erros que o próprio Fastify gera (corpo que não é JSON, corpo grande, tipo de conteúdo,
+ * limite de pedidos, rota que não existe). Sem isso, o cliente do tenant recebe o texto em inglês do framework.
+ */
+const FRAMEWORK_MESSAGES: Record<number, string> = {
+  400: 'Pedido inválido.',
+  401: 'Entre de novo.',
+  403: 'Sem permissão.',
+  404: 'Endereço não encontrado.',
+  405: 'Método não permitido.',
+  408: 'O pedido demorou demais.',
+  413: 'Conteúdo grande demais.',
+  415: 'Tipo de conteúdo não aceito.',
+  422: 'Não foi possível processar o pedido.',
+  429: 'Muitas tentativas. Tente de novo em instantes.',
+}
+export const frameworkMessage = (status: number) => FRAMEWORK_MESSAGES[status] ?? FRAMEWORK_MESSAGES[400]!

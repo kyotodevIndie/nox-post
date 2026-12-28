@@ -1,4 +1,5 @@
 import { ProviderError } from '../lib/errors'
+import { isBlockedAddress, publicFetch } from '../security/outbound'
 
 // fetch dos providers, no espírito do SocialAbstract.fetch do Postiz: 200/201 passa; 429 e 5xx tentam de novo
 // (até 3 vezes, 5 s entre elas); 401 ou um corpo reconhecido pelo `classify` do provider vira reauth; o resto
@@ -25,8 +26,9 @@ export async function pfetch(url: string, opts: FetchOpts = {}, attempt = 0): Pr
   const { classify, label, any2xx, retries = 3, ...init } = opts
   let res: Response
   try {
-    res = await fetch(url, { ...init, signal: init.signal ?? AbortSignal.timeout(120_000) })
+    res = await publicFetch(url, { ...init, signal: init.signal ?? AbortSignal.timeout(120_000) })
   } catch (e: any) {
+    if (isBlockedAddress(e)) throw new ProviderError('fatal', `${label ?? 'rede'}: endereço não permitido`)
     if (attempt < retries) { await sleep(5_000); return pfetch(url, opts, attempt + 1) }
     throw new ProviderError('transient', `${label ?? 'rede'}: sem resposta (${e?.message ?? e})`)
   }
