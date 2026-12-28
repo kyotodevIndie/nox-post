@@ -1,4 +1,5 @@
 import { ProviderError } from '../lib/errors'
+import { isBlockedAddress, publicFetch } from '../security/outbound'
 import { pfetch } from './http'
 
 // Leitura das mídias que os providers precisam enviar em bytes (LinkedIn, YouTube, TikTok). Meta (Facebook e
@@ -7,7 +8,7 @@ import { pfetch } from './http'
 export const isVideo = (m: { url: string; type?: string }) => m.type === 'video' || /\.(mp4|mov|m4v|webm)(\?|$)/i.test(m.url)
 
 export async function mediaSize(url: string): Promise<number> {
-  const head = await fetch(url, { method: 'HEAD', signal: AbortSignal.timeout(30_000) }).catch(() => null)
+  const head = await publicFetch(url, { method: 'HEAD', signal: AbortSignal.timeout(30_000) }).catch(() => null)
   const len = Number(head?.headers.get('content-length'))
   if (head?.ok && len > 0) return len
   return (await mediaBuffer(url)).length
@@ -21,7 +22,9 @@ export async function mediaBuffer(url: string): Promise<Buffer> {
 /** Bytes [start, end] (inclusivo). Usa Range quando o servidor aceita; senão baixa tudo e recorta. */
 export async function mediaChunk(url: string, start: number, end: number, cache?: { buf?: Buffer }): Promise<Buffer> {
   if (cache?.buf) return cache.buf.subarray(start, end + 1)
-  const res = await fetch(url, { headers: { Range: `bytes=${start}-${end}` }, signal: AbortSignal.timeout(300_000) })
+  const res = await publicFetch(url, { headers: { Range: `bytes=${start}-${end}` }, signal: AbortSignal.timeout(300_000) }).catch((e) => {
+    throw isBlockedAddress(e) ? new ProviderError('fatal', 'baixar mídia: endereço não permitido') : e
+  })
   if (res.status === 206) return Buffer.from(await res.arrayBuffer())
   if (!res.ok) throw new ProviderError('transient', `baixar mídia: HTTP ${res.status}`)
   const buf = Buffer.from(await res.arrayBuffer())
