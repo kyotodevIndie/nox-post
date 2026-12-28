@@ -4,6 +4,7 @@
 import { createHash } from 'node:crypto'
 import { schnorr } from '@noble/curves/secp256k1.js'
 import { ProviderError } from '../lib/errors'
+import { publicDispatcher } from '../security/outbound'
 import { rules } from './rules'
 import type { Provider } from './types'
 
@@ -70,7 +71,7 @@ function sendToRelay(url: string, event: { id: string }): Promise<{ ok: boolean;
     let ws: WebSocket
     const done = (r: { ok: boolean; reason: string }) => { clearTimeout(timer); try { ws.close() } catch {} resolve(r) }
     const timer = setTimeout(() => done({ ok: false, reason: 'sem resposta' }), RELAY_TIMEOUT_MS)
-    try { ws = new WebSocket(url) } catch (e: any) { return done({ ok: false, reason: e?.message ?? 'endereço inválido' }) }
+    try { ws = new WebSocket(url, { dispatcher: publicDispatcher } as any) } catch (e: any) { return done({ ok: false, reason: e?.message ?? 'endereço inválido' }) }
     ws.onopen = () => ws.send(JSON.stringify(['EVENT', event]))
     ws.onerror = () => done({ ok: false, reason: 'falha de conexão' })
     ws.onmessage = (m) => {
