@@ -3,7 +3,7 @@ import pg from 'pg'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { buildApp } from '../../src/app'
 
-// A raiz do endereço responde uma linha em português (antes: "Route GET:/ not found" cru, em inglês).
+// A raiz do endereço é a página pública do produto (detalhes em tests/unit/pagina-publica.test.ts).
 let pool: pg.Pool
 let app: Awaited<ReturnType<typeof buildApp>>
 beforeAll(async () => {
@@ -14,12 +14,12 @@ beforeAll(async () => {
 afterAll(async () => { await app.close(); await pool.end() })
 
 describe('raiz do nox-post', () => {
-  it('GET / responde 200 com uma linha em português, sem versão nem dado interno', async () => {
+  it('GET / responde 200 com a página pública em HTML, sem versão nem dado interno', async () => {
     const r = await app.inject({ method: 'GET', url: '/' })
     expect(r.statusCode).toBe(200)
-    expect(r.headers['content-type']).toContain('text/plain')
-    expect(r.body).toBe('nox-post: serviço interno da NoxLabs')
-    expect(r.body).not.toMatch(/\d|version|fastify|node|postgres/i)
+    expect(r.headers['content-type']).toContain('text/html')
+    expect(r.body).toContain('Nox Post')
+    expect(r.body).not.toMatch(/version|fastify|postgres/i)
     expect(r.headers['x-powered-by']).toBeUndefined()
   })
   it('as outras rotas desconhecidas seguem em 404 em português', async () => {

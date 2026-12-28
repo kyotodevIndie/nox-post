@@ -8,11 +8,15 @@ import { allNetworks } from '../providers'
 import { finishConnect } from '../services/channels'
 import { mediaFile } from '../services/media'
 
-// Rotas sem chave: retorno do OAuth das redes, arquivos de mídia, saúde e a marca (logo e favicon).
+// Rotas sem chave: página pública do produto, retorno do OAuth das redes, arquivos de mídia, saúde e a marca (logo e favicon).
 
 const BRAND_DIR = join(dirname(fileURLToPath(import.meta.url)), '../../assets/brand')
 const BRAND_FILES = ['nox-post.png', 'nox-simbolo.png', 'favicon.png', 'apple-touch-icon.png'] as const
 const brand = Object.fromEntries(BRAND_FILES.map((f) => [f, readFileSync(join(BRAND_DIR, f))])) as Record<(typeof BRAND_FILES)[number], Buffer>
+// Favicon igual ao do noxlabs.com.br e ao ícone do app do TikTok (mesmo desenho em favicon.png e apple-touch-icon.png).
+const faviconSvg = readFileSync(join(BRAND_DIR, 'favicon.svg'))
+// Página pública do produto na raiz (pt-BR com inglês abaixo): o TikTok pede site público, com Privacidade e Termos visíveis.
+const sitePage = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '../../assets/site/index.html'))
 
 function withParams(url: string, params: Record<string, string>) {
   const u = new URL(url)
@@ -30,6 +34,8 @@ const page = (title: string, msg: string) =>
 export default async function publicRoutes(app: FastifyInstance) {
   const sendBrand = (name: (typeof BRAND_FILES)[number]) => async (_req: unknown, reply: any) =>
     reply.type('image/png').header('cache-control', 'public, max-age=86400').send(brand[name])
+  app.get('/', async (_req, reply) => reply.type('text/html; charset=utf-8').header('cache-control', 'no-cache').send(sitePage))
+  app.get('/favicon.svg', async (_req, reply) => reply.type('image/svg+xml').header('cache-control', 'public, max-age=86400').send(faviconSvg))
   app.get('/favicon.png', sendBrand('favicon.png'))
   app.get('/favicon.ico', sendBrand('favicon.png'))
   app.get('/apple-touch-icon.png', sendBrand('apple-touch-icon.png'))
