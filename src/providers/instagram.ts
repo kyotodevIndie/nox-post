@@ -177,6 +177,15 @@ export const instagram: Provider = {
     return { status: 'published', remoteId: mediaId, remoteUrl: await permalink(mediaId, token, channel) }
   },
 
+  // Envio sem resposta (media_publish): olha as últimas mídias da conta e procura a mesma legenda criada depois do início do envio.
+  // Story não aparece nessa lista, então não dá para conferir: fica como falha com o aviso.
+  async findPublished(channel, creds, post, since) {
+    if (!post.text || post.settings.post_type === 'story') return null
+    const r = await pjson(`${GRAPH}/${channel.externalId}/media?fields=id,caption,timestamp,permalink&limit=5&access_token=${creds.accessToken}`, { classify, label: 'instagram: conferir posts', retries: 1 })
+    const hit = (r.data ?? []).find((m: any) => m.caption === post.text && Date.parse(m.timestamp) >= since.getTime())
+    return hit ? { remoteId: hit.id, remoteUrl: hit.permalink ?? null } : null
+  },
+
   metricsEnabled: insightsEnabled,
 
   // story some em 24 h: fica fora das métricas
