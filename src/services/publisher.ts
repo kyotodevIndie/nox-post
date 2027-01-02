@@ -82,6 +82,27 @@ async function withCredentials<T>(pool: Pool, channel: any, fn: (creds: any) => 
   }
 }
 
+/** Folga para relógio diferente entre a rede e o servidor ao comparar a hora de criação. */
+export const FIND_SLACK_MS = 30_000
+
+/**
+ * Envio que ficou sem resposta (`uncertain`): se a rede sabe dizer se o post saiu, confere antes de dar como falha. Achou = publicado
+ * (sem reenviar nada). Não achou, ou a consulta falhou = segue como falha com o aviso; quem reenvia é o tenant.
+ */
+async function recoverUncertain(pool: Pool, log: Log, post: any, channel: any, err: unknown): Promise<PublishOutcome | null> {
+  if (!(err instanceof ProviderError) || err.kind !== 'uncertain' || !channel) return null
+  const provider = getProvider(channel.network)
+  if (!provider?.findPublished) return null
+  try {
+    const since = new Date(new Date(post.started_at ?? Date.now()).getTime() - FIND_SLACK_MS)
+    const found = await withCredentials(pool, channel, (creds) => provider.findPublished!(channelCtx(channel), creds, { text: post.text, media: post.media, settings: post.settings }, since))
+    return found ? { status: 'published', remoteId: found.remoteId, remoteUrl: found.remoteUrl } : null
+  } catch (e) {
+    log.warn({ err: e instanceof ProviderError ? { kind: e.kind, message: e.message } : e, post: post.id }, 'não consegui conferir se o post saiu')
+    return null
+  }
+}
+
 async function loadChannel(pool: Pool, id: string) {
   return (await pool.query('SELECT * FROM channels WHERE id = $1', [id])).rows[0]
 }
@@ -95,8 +116,9 @@ export async function publishDue(pool: Pool, log: Log, limit = 5): Promise<numbe
     [limit],
   )).rows
   await Promise.all(claimed.map(async (post) => {
+    let channel: any
     try {
-      const channel = await loadChannel(pool, post.channel_id)
+      channel = await loadChannel(pool, post.channel_id)
       const provider = getProvider(channel?.network)
       if (!channel || !provider) throw new ProviderError('fatal', 'canal ou rede indisponível')
       if (channel.status !== 'active') throw new ProviderError('reauth', channel.status === 'needs_reauth' ? 'canal precisa ser reconectado' : 'canal desconectado')
@@ -106,7 +128,9 @@ export async function publishDue(pool: Pool, log: Log, limit = 5): Promise<numbe
       await finish(pool, post, outcome, isMeasured(provider, post))
     } catch (err) {
       log.warn({ err: err instanceof ProviderError ? { kind: err.kind, message: err.message } : err, post: post.id }, 'publicação falhou')
-      await fail(pool, post, err)
+      const found = await recoverUncertain(pool, log, post, channel, err)
+      if (found) await finish(pool, post, found, isMeasured(getProvider(channel.network), post))
+      else await fail(pool, post, err)
     }
   }))
   return claimed.length
@@ -121,16 +145,19 @@ export async function checkProcessing(pool: Pool, log: Log, limit = 10): Promise
     [limit, CHECK_EVERY_S * 4],
   )).rows
   await Promise.all(due.map(async (post) => {
+    let channel: any
     try {
       if (post.checks >= MAX_CHECKS) throw new ProviderError('fatal', 'a rede não terminou de processar em 1 hora; confira na conta antes de reenviar')
-      const channel = await loadChannel(pool, post.channel_id)
+      channel = await loadChannel(pool, post.channel_id)
       const provider = getProvider(channel?.network)
       if (!channel || !provider?.check) throw new ProviderError('fatal', 'canal ou rede indisponível')
       const outcome = await withCredentials(pool, channel, (creds) => provider.check!(channelCtx(channel), creds, post.pending_data))
       await finish(pool, post, outcome, isMeasured(provider, post))
     } catch (err) {
       log.warn({ err: err instanceof ProviderError ? { kind: err.kind, message: err.message } : err, post: post.id }, 'checagem falhou')
-      await fail(pool, post, err)
+      const found = await recoverUncertain(pool, log, post, channel, err)
+      if (found) await finish(pool, post, found, isMeasured(getProvider(channel.network), post))
+      else await fail(pool, post, err)
     }
   }))
   return due.length

@@ -15,7 +15,7 @@ import { publishDue } from '../../src/services/publisher'
 
 const ADMIN = 'test-admin-0123456789abcdef0123456789abcdef'
 const log = { warn: () => {} }
-const st = { publish: 0, refresh: 0, revoked: false, publishError: null as ProviderError | null, delay: 0 }
+const st = { found: null as any, findError: null as Error | null, finds: [] as Date[], publish: 0, refresh: 0, revoked: false, publishError: null as ProviderError | null, delay: 0 }
 
 const fake: Provider = {
   network: 'facebook', label: 'Falso', requiredEnv: [],
@@ -27,6 +27,12 @@ const fake: Provider = {
     throw new ProviderError('fatal', 'não esperado')
   },
   validate: () => null,
+  async findPublished(_c, _creds, post, since) {
+    st.finds.push(since)
+    expect(post.text).toBe('x')
+    if (st.findError) throw st.findError
+    return st.found
+  },
   async publish() {
     st.publish++
     if (st.delay) await new Promise((r) => setTimeout(r, st.delay))
@@ -57,7 +63,7 @@ beforeAll(async () => {
 afterAll(async () => { await app.close(); await pool.end() })
 beforeEach(async () => {
   await pool.query('TRUNCATE outbound_events, posts, media, channels, oauth_states, tenants CASCADE')
-  Object.assign(st, { publish: 0, refresh: 0, revoked: false, publishError: null, delay: 0 })
+  Object.assign(st, { found: null, findError: null, finds: [], publish: 0, refresh: 0, revoked: false, publishError: null, delay: 0 })
   const r = await app.inject({ method: 'POST', url: '/admin/tenants', headers: { authorization: `Bearer ${ADMIN}` },
     payload: { name: 'Suíte', webhookUrl: 'https://suite.test/hook', oauthReturnUrl: 'https://suite.test/canais' } })
   apiKey = r.json().apiKey
@@ -76,5 +82,42 @@ describe('publicação sem resposta da rede', () => {
     expect((await rows(`SELECT status, error FROM posts WHERE id = $1`, id))[0]).toEqual({ status: 'failed', error: 'Pode ter sido publicado. Confira na rede antes de reenviar.' })
     expect((await events('post.failed')).map((e) => e.data.reason)).toEqual(['uncertain'])
     expect((await rows(`SELECT status FROM channels`))[0].status).toBe('active')
+  })
+
+  it('a rede sabe dizer: se o post saiu, vira publicado (sem reenviar e sem post.failed); se não saiu, segue falha com o aviso', async () => {
+    st.publishError = new ProviderError('uncertain', 'Pode ter sido publicado. Confira na rede antes de reenviar.')
+    st.found = { remoteId: 'RN1', remoteUrl: 'https://rede.test/p/RN1' }
+    const a = (await post({ text: 'x' })).json().post.id
+    await publishDue(pool as any, log)
+    expect((await rows(`SELECT status, remote_id, remote_url, error FROM posts WHERE id = $1`, a))[0]).toEqual({ status: 'published', remote_id: 'RN1', remote_url: 'https://rede.test/p/RN1', error: null })
+    expect(await events('post.published')).toHaveLength(1)
+    expect(await events('post.failed')).toHaveLength(0)
+    expect(st.publish).toBe(1)
+    // a consulta usa a hora em que o envio começou (com folga), não a do agendamento
+    const started = new Date((await rows(`SELECT started_at FROM posts WHERE id = $1`, a))[0].started_at).getTime()
+    expect(st.finds[0]!.getTime()).toBeLessThanOrEqual(started)
+    expect(started - st.finds[0]!.getTime()).toBeLessThan(60_000)
+
+    st.found = null
+    const b = (await post({ text: 'x' })).json().post.id
+    await publishDue(pool as any, log)
+    expect((await rows(`SELECT status, error FROM posts WHERE id = $1`, b))[0]).toEqual({ status: 'failed', error: 'Pode ter sido publicado. Confira na rede antes de reenviar.' })
+    expect(st.publish).toBe(2) // não reenviou
+  })
+
+  it('a consulta falhar não esconde o aviso: o post falha como uncertain', async () => {
+    st.publishError = new ProviderError('uncertain', 'Pode ter sido publicado. Confira na rede antes de reenviar.')
+    st.findError = new ProviderError('transient', 'rede fora do ar')
+    const id = (await post({ text: 'x' })).json().post.id
+    await publishDue(pool as any, log)
+    expect((await rows(`SELECT status, error FROM posts WHERE id = $1`, id))[0].status).toBe('failed')
+    expect((await events('post.failed')).map((e) => e.data.reason)).toEqual(['uncertain'])
+  })
+
+  it('erro que não é uncertain não consulta a rede', async () => {
+    st.publishError = new ProviderError('fatal', 'recusou')
+    await post({ text: 'x' })
+    await publishDue(pool as any, log)
+    expect(st.finds).toHaveLength(0)
   })
 })
