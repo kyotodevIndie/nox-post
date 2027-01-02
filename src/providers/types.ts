@@ -118,6 +118,12 @@ export interface Provider {
   /** Obrigatório se `publish` pode devolver processing. Uma checagem só, sem laço: quem repete é o worker. */
   check?(channel: ChannelCtx, creds: Credentials, pendingData: any): Promise<PublishOutcome>
   /**
+   * Opcional, só leitura: confere na rede se um envio que ficou sem resposta (`uncertain`) chegou a publicar. Olha os posts
+   * recentes do canal e devolve o que tem o mesmo conteúdo e foi criado a partir de `since`; null se não achou. O worker
+   * só usa o resultado para dar o post como publicado (nunca reenvia sozinho).
+   */
+  findPublished?(channel: ChannelCtx, creds: Credentials, post: PostInput, since: Date): Promise<{ remoteId: string; remoteUrl: string | null } | null>
+  /**
    * Opcional: métricas de um post publicado (`remoteId` = id do post na rede). Só redes que implementam ganham os
    * retratos de 1, 7 e 30 dias. `settings` é o do post (ex.: story fica de fora).
    */
