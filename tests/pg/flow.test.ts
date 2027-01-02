@@ -46,7 +46,9 @@ const fake: Provider = {
     state.publish.push({ token: creds.accessToken, text: post.text })
     if (post.media.length) return { status: 'processing', pendingData: { step: 1 } }
     if (post.text === 'falha') throw new ProviderError('fatal', 'a rede recusou', '{"error":"x"}')
-    return { status: 'published', remoteId: 'R1', remoteUrl: 'https://rede.test/p/R1' }
+    // id único por post no canal (como nas redes de verdade; o banco não aceita o mesmo id em dois posts do canal)
+    const n = state.publish.length
+    return { status: 'published', remoteId: `R${n}`, remoteUrl: `https://rede.test/p/R${n}` }
   },
   async check(_c, _creds, pending) {
     state.checks++

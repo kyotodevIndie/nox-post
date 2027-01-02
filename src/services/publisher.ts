@@ -1,4 +1,5 @@
 import type { Pool } from '../lib/db'
+import { UNCERTAIN_TEXT } from '../providers/http'
 import { ProviderError } from '../lib/errors'
 import { getProvider } from '../providers'
 import type { PublishOutcome } from '../providers/types'
@@ -22,16 +23,39 @@ export const STUCK_MIN = 120
 type Log = { warn: (...a: any[]) => void; info?: (...a: any[]) => void }
 
 /** `measured`: a rede lê métricas deste post; publicado, ele ganha os retratos de 1, 7 e 30 dias. */
-async function finish(pool: Pool, post: any, outcome: PublishOutcome, measured = false) {
+/**
+ * `confirmed`: o envio foi confirmado pela rede (não é palpite de consulta). Se o id já está em outro post do canal, foi uma
+ * consulta de post incerto que pegou o post errado: o envio confirmado manda, e o outro volta a ser falha incerta.
+ */
+async function finish(pool: Pool, post: any, outcome: PublishOutcome, measured = false, confirmed = false) {
   const c = await pool.connect()
   try {
     await c.query('BEGIN')
     if (outcome.status === 'published') {
-      const row = (await c.query(
+      const save = async () => (await c.query(
         `UPDATE posts SET status = 'published', remote_id = $2, remote_url = $3, published_at = now(), pending_data = NULL,
                 next_check_at = NULL, error = NULL, updated_at = now() WHERE id = $1 RETURNING *`,
         [post.id, outcome.remoteId, outcome.remoteUrl],
       )).rows[0]
+      let row: any
+      if (!confirmed) row = await save()
+      else {
+        await c.query('SAVEPOINT pub')
+        try { row = await save() } catch (e) {
+          if ((e as any)?.code !== '23505') throw e
+          await c.query('ROLLBACK TO SAVEPOINT pub')
+          const outro = (await c.query(
+            `UPDATE posts SET status = 'failed', remote_id = NULL, remote_url = NULL, published_at = NULL, error = $4, updated_at = now()
+              WHERE channel_id = $1 AND remote_id = $2 AND id <> $3 RETURNING *`,
+            [post.channel_id, outcome.remoteId, post.id, UNCERTAIN_TEXT],
+          )).rows[0]
+          if (outro) {
+            await c.query('DELETE FROM post_metrics WHERE post_id = $1', [outro.id])
+            await emit(c, outro.tenant_id, 'post.failed', { post: postView(outro), reason: 'uncertain', detail: 'a consulta tinha dado o id de outro post do canal' })
+          }
+          row = await save()
+        }
+      }
       await emit(c, post.tenant_id, 'post.published', { post: postView(row) })
       if (measured && row.remote_id) await scheduleMetrics(c, row)
     } else {
@@ -137,7 +161,7 @@ export async function publishDue(pool: Pool, log: Log, limit = 5): Promise<numbe
       const input = { text: post.text, media: post.media, settings: post.settings }
       const outcome = await withCredentials(pool, channel, (creds) => provider.publish(channelCtx(channel), creds, input))
       if (outcome.status === 'processing' && !provider.check) throw new ProviderError('fatal', `${provider.network}: processing sem check`)
-      await finish(pool, post, outcome, isMeasured(provider, post))
+      await finish(pool, post, outcome, isMeasured(provider, post), true)
     } catch (err) {
       log.warn({ err: err instanceof ProviderError ? { kind: err.kind, message: err.message } : err, post: post.id }, 'publicação falhou')
       const found = await recoverUncertain(pool, log, post, channel, err)
@@ -164,7 +188,7 @@ export async function checkProcessing(pool: Pool, log: Log, limit = 10): Promise
       const provider = getProvider(channel?.network)
       if (!channel || !provider?.check) throw new ProviderError('fatal', 'canal ou rede indisponível')
       const outcome = await withCredentials(pool, channel, (creds) => provider.check!(channelCtx(channel), creds, post.pending_data))
-      await finish(pool, post, outcome, isMeasured(provider, post))
+      await finish(pool, post, outcome, isMeasured(provider, post), true)
     } catch (err) {
       log.warn({ err: err instanceof ProviderError ? { kind: err.kind, message: err.message } : err, post: post.id }, 'checagem falhou')
       const found = await recoverUncertain(pool, log, post, channel, err)
