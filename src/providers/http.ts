@@ -16,7 +16,7 @@ export interface FetchOpts extends RequestInit {
   retries?: number
   /**
    * Envio final de publicação, que não se repete sem conferir: se não houver resposta (timeout, conexão caída depois de enviar),
-   * a rede pode ter publicado, então não tenta de novo e devolve `uncertain`. Resposta com erro (429/5xx) segue com retentativa normal.
+   * a rede pode ter publicado, então não tenta de novo e devolve `uncertain`. Resposta com erro (429, 500, 503) segue com retentativa normal; 502/504 contam como sem resposta.
    */
   publish?: boolean
 }
@@ -62,6 +62,8 @@ export async function pfetch(url: string, opts: FetchOpts = {}, attempt = 0): Pr
   const rateLimited = res.status === 429 || /rate.?limit/i.test(body)
   const detail = body.slice(0, MAX_BODY_IN_ERROR)
   const prefix = label ? `${label}: ` : ''
+  // 502/504 no envio final: o gateway pode ter repassado o pedido e perdido só a resposta, igual a um timeout. Não repete.
+  if (publish && !known && !rateLimited && (res.status === 502 || res.status === 504)) throw new ProviderError('uncertain', UNCERTAIN_TEXT, `${prefix}HTTP ${res.status} ${detail}`.slice(0, MAX_BODY_IN_ERROR))
   if ((rateLimited || (res.status >= 500 && !known) || known?.kind === 'retry') && attempt < retries) {
     // A rede diz quanto esperar (Retry-After); respeita até o teto. Pediu mais que isso: não segura o worker, falha como passageiro.
     const asked = retryAfterMs(res.headers.get('retry-after'))

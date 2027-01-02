@@ -33,11 +33,24 @@ describe('pfetch: publicação sem resposta', () => {
     await pfetch('https://rede.test/publicar', { method: 'POST', publish: true })
     expect(f).toHaveBeenCalledTimes(2)
   })
-  it('publish: 429 e 5xx recebidos seguem com a retentativa normal', async () => {
-    const f = vi.fn().mockResolvedValueOnce(res(429, 'rate limit')).mockResolvedValueOnce(res(503, 'fora')).mockResolvedValue(res(200, {}))
+  it('publish: 429, 503 e 500 recebidos seguem com a retentativa normal', async () => {
+    const f = vi.fn().mockResolvedValueOnce(res(429, 'rate limit')).mockResolvedValueOnce(res(503, 'fora')).mockResolvedValueOnce(res(500, 'erro')).mockResolvedValue(res(200, {}))
     vi.stubGlobal('fetch', f)
     await pfetch('https://rede.test/publicar', { method: 'POST', publish: true })
-    expect(f).toHaveBeenCalledTimes(3)
+    expect(f).toHaveBeenCalledTimes(4)
+  })
+  it.each([502, 504])('publish: %i recebido (gateway pode ter repassado o pedido) vira uncertain sem repetir', async (status) => {
+    const f = vi.fn(async () => res(status, 'gateway'))
+    vi.stubGlobal('fetch', f)
+    const e = await pfetch('https://rede.test/publicar', { method: 'POST', publish: true, label: 'rede: publicar' }).catch((x) => x)
+    expect(e).toMatchObject({ kind: 'uncertain', message: UNCERTAIN_TEXT })
+    expect(f).toHaveBeenCalledTimes(1)
+  })
+  it.each([502, 504])('sem publish: %i continua repetindo', async (status) => {
+    const f = vi.fn().mockResolvedValueOnce(res(status, 'gateway')).mockResolvedValue(res(200, {}))
+    vi.stubGlobal('fetch', f)
+    await pfetch('https://rede.test/upload', { method: 'POST' })
+    expect(f).toHaveBeenCalledTimes(2)
   })
   it('sem publish (upload, leitura): timeout continua tentando de novo', async () => {
     const f = vi.fn().mockRejectedValueOnce(timeout()).mockResolvedValue(res(200, {}))
