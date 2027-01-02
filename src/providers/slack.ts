@@ -1,5 +1,6 @@
 // Slack: mensagem num canal escolhido na tela de autorização (escopo incoming-webhook). Cada conexão vira um canal
 // do Slack com o webhook dele; imagens vão como blocos de imagem (URL pública).
+import { randomUUID } from 'node:crypto'
 import { ProviderError } from '../lib/errors'
 import { env, form, pfetch, pjson } from './http'
 import { isVideo } from './media'
@@ -51,7 +52,7 @@ export const slack: Provider = {
       classify: (body) => /no_service|channel_is_archived|invalid_token|no_team/.test(body) ? { kind: 'reauth', message: 'webhook do Slack removido, reconecte o canal' } : undefined,
     })
     await res.text()
-    // O webhook não devolve o id da mensagem.
-    return { status: 'published', remoteId: `${channel.meta.channel ?? channel.externalId}:${Date.now()}`, remoteUrl: null }
+    // O webhook não devolve o id da mensagem; o sufixo evita o mesmo id em duas publicações no mesmo milissegundo (o id é único por canal).
+    return { status: 'published', remoteId: `${channel.meta.channel ?? channel.externalId}:${Date.now()}:${randomUUID().slice(0, 8)}`, remoteUrl: null }
   },
 }

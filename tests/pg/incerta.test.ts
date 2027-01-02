@@ -1,6 +1,6 @@
 import 'dotenv/config'
 import pg from 'pg'
-import { mkdtempSync } from 'node:fs'
+import { mkdtempSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
@@ -15,7 +15,7 @@ import { publishDue } from '../../src/services/publisher'
 
 const ADMIN = 'test-admin-0123456789abcdef0123456789abcdef'
 const log = { warn: () => {} }
-const st = { found: null as any, findError: null as Error | null, finds: [] as Date[], publish: 0, refresh: 0, revoked: false, publishError: null as ProviderError | null, delay: 0 }
+const st = { found: null as any, findError: null as Error | null, finds: [] as Date[], publish: 0, refresh: 0, revoked: false, publishError: null as ProviderError | null, delay: 0, barrier: 0, publishId: '' }
 
 const fake: Provider = {
   network: 'facebook', label: 'Falso', requiredEnv: [],
@@ -29,6 +29,8 @@ const fake: Provider = {
   validate: () => null,
   async findPublished(_c, _creds, post, since) {
     st.finds.push(since)
+    // com barrier, as consultas só respondem quando todas chegaram: os posts são conferidos no mesmo instante
+    while (st.barrier && st.finds.length < st.barrier) await new Promise((r) => setTimeout(r, 5))
     expect(post.text).toBe('x')
     if (st.findError) throw st.findError
     return st.found
@@ -38,7 +40,7 @@ const fake: Provider = {
     if (st.delay) await new Promise((r) => setTimeout(r, st.delay))
     if (st.revoked) throw new ProviderError('reauth', 'token revogado pelo usuário')
     if (st.publishError) throw st.publishError
-    return { status: 'published', remoteId: `R${st.publish}`, remoteUrl: null }
+    return { status: 'published', remoteId: st.publishId || `R${st.publish}`, remoteUrl: null }
   },
 }
 
@@ -63,7 +65,7 @@ beforeAll(async () => {
 afterAll(async () => { await app.close(); await pool.end() })
 beforeEach(async () => {
   await pool.query('TRUNCATE outbound_events, posts, media, channels, oauth_states, tenants CASCADE')
-  Object.assign(st, { found: null, findError: null, finds: [], publish: 0, refresh: 0, revoked: false, publishError: null, delay: 0 })
+  Object.assign(st, { found: null, findError: null, finds: [], publish: 0, refresh: 0, revoked: false, publishError: null, delay: 0, barrier: 0, publishId: '' })
   const r = await app.inject({ method: 'POST', url: '/admin/tenants', headers: { authorization: `Bearer ${ADMIN}` },
     payload: { name: 'Suíte', webhookUrl: 'https://suite.test/hook', oauthReturnUrl: 'https://suite.test/canais' } })
   apiKey = r.json().apiKey
@@ -116,6 +118,51 @@ describe('publicação sem resposta da rede', () => {
     expect((await rows(`SELECT status, remote_id FROM posts WHERE id = $1`, a))[0]).toEqual({ status: 'published', remote_id: 'RN1' })
     expect((await rows(`SELECT status, remote_id, error FROM posts WHERE id = $1`, b))[0]).toEqual({ status: 'failed', remote_id: null, error: 'Pode ter sido publicado. Confira na rede antes de reenviar.' })
     expect(st.publish).toBe(2)
+  })
+
+  it('dois posts conferidos no mesmo instante: só um fica com o id da rede; o outro falha com o aviso', async () => {
+    st.publishError = new ProviderError('uncertain', 'Pode ter sido publicado. Confira na rede antes de reenviar.')
+    st.found = { remoteId: 'RN1', remoteUrl: null }
+    st.barrier = 2
+    const a = (await post({ text: 'x' })).json().post.id
+    const b = (await post({ text: 'x' })).json().post.id
+    await publishDue(pool as any, log, 5)
+    const r = await rows(`SELECT status, remote_id FROM posts WHERE id IN ($1, $2) ORDER BY status`, a, b)
+    expect(r).toEqual([{ status: 'failed', remote_id: null }, { status: 'published', remote_id: 'RN1' }])
+    expect(st.publish).toBe(2)
+    expect((await events('post.published')).length + (await events('post.failed')).length).toBe(2)
+  })
+
+  it('o envio confirmado com o id que uma consulta já deu a outro post: o confirmado fica publicado, o outro volta a incerto, ninguém reenvia', async () => {
+    st.publishError = new ProviderError('uncertain', 'Pode ter sido publicado. Confira na rede antes de reenviar.')
+    st.found = { remoteId: 'X', remoteUrl: 'https://rede.test/p/X' }
+    const a = (await post({ text: 'x' })).json().post.id
+    await publishDue(pool as any, log, 1) // A incerto; a consulta pega o post X (que na rede é de B)
+    expect((await rows(`SELECT status, remote_id FROM posts WHERE id = $1`, a))[0]).toEqual({ status: 'published', remote_id: 'X' })
+    st.publishError = null
+    st.publishId = 'X' // o envio normal de B devolve o mesmo id
+    const b = (await post({ text: 'x' })).json().post.id
+    await publishDue(pool as any, log, 1)
+    expect((await rows(`SELECT status, remote_id, error FROM posts WHERE id = $1`, b))[0]).toMatchObject({ status: 'published', remote_id: 'X', error: null })
+    expect((await rows(`SELECT status, remote_id, remote_url, published_at, error FROM posts WHERE id = $1`, a))[0])
+      .toEqual({ status: 'failed', remote_id: null, remote_url: null, published_at: null, error: 'Pode ter sido publicado. Confira na rede antes de reenviar.' })
+    const failed = await events('post.failed')
+    expect(failed.map((e) => [e.data.post.id, e.data.reason])).toEqual([[a, 'uncertain']])
+    expect(st.finds).toHaveLength(1) // não consultou a rede de novo
+    expect(st.publish).toBe(2) // nada foi reenviado
+  })
+
+  it('a migração do índice para se já houver remote_id repetido no canal', async () => {
+    const id = (await post({ text: 'x' })).json().post.id
+    const id2 = (await post({ text: 'y' })).json().post.id
+    await pool.query('DROP INDEX posts_channel_remote_id_key')
+    try {
+      await pool.query(`UPDATE posts SET remote_id = 'Z' WHERE id IN ($1, $2)`, [id, id2])
+      await expect(pool.query(readFileSync(join(__dirname, '../../migrations/003_remote_id_unico.up.sql'), 'utf8'))).rejects.toThrow(/mesmo remote_id/)
+    } finally {
+      await pool.query(`UPDATE posts SET remote_id = NULL`)
+      await pool.query('CREATE UNIQUE INDEX posts_channel_remote_id_key ON posts (channel_id, remote_id) WHERE remote_id IS NOT NULL')
+    }
   })
 
   it('a consulta falhar não esconde o aviso: o post falha como uncertain', async () => {
