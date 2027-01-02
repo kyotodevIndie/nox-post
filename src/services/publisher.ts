@@ -50,6 +50,14 @@ async function finish(pool: Pool, post: any, outcome: PublishOutcome, measured =
   }
 }
 
+/** Grava o post que a consulta achou. Se outro post do canal já ficou com esse id (índice único), é como se não tivesse achado. */
+async function finishFound(pool: Pool, post: any, found: PublishOutcome, measured: boolean): Promise<boolean> {
+  try { await finish(pool, post, found, measured); return true } catch (e) {
+    if ((e as any)?.code === '23505') return false
+    throw e
+  }
+}
+
 async function fail(pool: Pool, post: any, err: unknown) {
   const message = err instanceof ProviderError ? err.message : `erro interno: ${(err as any)?.message ?? err}`
   const kind = err instanceof ProviderError ? err.kind : 'internal'
@@ -133,8 +141,8 @@ export async function publishDue(pool: Pool, log: Log, limit = 5): Promise<numbe
     } catch (err) {
       log.warn({ err: err instanceof ProviderError ? { kind: err.kind, message: err.message } : err, post: post.id }, 'publicação falhou')
       const found = await recoverUncertain(pool, log, post, channel, err)
-      if (found) await finish(pool, post, found, isMeasured(getProvider(channel.network), post))
-      else await fail(pool, post, err)
+      if (found && await finishFound(pool, post, found, isMeasured(getProvider(channel.network), post))) return
+      await fail(pool, post, err)
     }
   }))
   return claimed.length
@@ -160,8 +168,8 @@ export async function checkProcessing(pool: Pool, log: Log, limit = 10): Promise
     } catch (err) {
       log.warn({ err: err instanceof ProviderError ? { kind: err.kind, message: err.message } : err, post: post.id }, 'checagem falhou')
       const found = await recoverUncertain(pool, log, post, channel, err)
-      if (found) await finish(pool, post, found, isMeasured(getProvider(channel.network), post))
-      else await fail(pool, post, err)
+      if (found && await finishFound(pool, post, found, isMeasured(getProvider(channel.network), post))) return
+      await fail(pool, post, err)
     }
   }))
   return due.length
