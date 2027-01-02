@@ -139,6 +139,19 @@ async function createPost(token: string, p: Pending): Promise<PublishOutcome> {
   return { status: 'published', remoteId: id, remoteUrl: id ? `https://www.linkedin.com/feed/update/${id}` : null }
 }
 
+/**
+ * Envio sem resposta: olha os últimos posts da página e procura o mesmo texto criado depois do início do envio. Só para páginas:
+ * ler posts de perfil pessoal exige r_member_social, que o app não pede (perfil segue como falha com o aviso).
+ */
+async function findPublished(channel: ChannelCtx, creds: Credentials, post: PostInput, since: Date) {
+  const want = fixText(post.text)
+  if (!want) return null
+  const author = encodeURIComponent(`urn:li:organization:${channel.externalId}`)
+  const r = await pjson(`https://api.linkedin.com/rest/posts?author=${author}&q=author&count=5&sortBy=LAST_MODIFIED`, { headers: rest(creds.accessToken), classify, label: 'linkedin: conferir posts', retries: 1 })
+  const hit = (r.elements ?? []).find((p: any) => p.commentary === want && Number(p.createdAt) >= since.getTime())
+  return hit ? { remoteId: String(hit.id), remoteUrl: `https://www.linkedin.com/feed/update/${hit.id}` } : null
+}
+
 async function check(_c: ChannelCtx, creds: Credentials, p: Pending): Promise<PublishOutcome> {
   const still: Poll[] = []
   for (const m of p.poll) {
@@ -211,4 +224,5 @@ export const linkedinPage: Provider = {
   validate,
   publish: (channel, creds, post) => publish(`urn:li:organization:${channel.externalId}`, creds, post, true),
   check,
+  findPublished,
 }
