@@ -23,6 +23,9 @@ const cfg: OAuthCfg = {
   scopes: ['tweet.read', 'tweet.write', 'users.read', 'media.write', 'offline.access'],
 }
 
+/** O X devolve o texto com links encurtados (t.co) e escapado em HTML: compara sem links e com os escapes desfeitos. */
+const normalize = (t: string) => t.replace(/https?:\/\/\S+/g, '').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/\s+/g, ' ').trim()
+
 export const x: Provider = {
   network: 'x',
   label: 'X',
@@ -53,5 +56,14 @@ export const x: Provider = {
       body: JSON.stringify({ text: post.text, ...(ids.length && { media: { media_ids: ids } }) }),
     })
     return { status: 'published', remoteId: data.id, remoteUrl: `https://x.com/${channel.username ?? 'i'}/status/${data.id}` }
+  },
+
+  // Envio sem resposta: olha os últimos tweets da conta (mínimo que a API aceita é 5).
+  async findPublished(channel, creds, post, since) {
+    const want = normalize(post.text)
+    if (!want) return null // só mídia: não há texto para reconhecer o post
+    const r = await pjson(`${API}/users/${encodeURIComponent(channel.externalId)}/tweets?max_results=5&tweet.fields=created_at`, { headers: bearer(creds.accessToken), classify, label: 'x: conferir posts', retries: 1 })
+    const t = (r.data ?? []).find((t: any) => normalize(String(t.text ?? '')) === want && Date.parse(t.created_at) >= since.getTime())
+    return t ? { remoteId: t.id, remoteUrl: `https://x.com/${channel.username ?? 'i'}/status/${t.id}` } : null
   },
 }
