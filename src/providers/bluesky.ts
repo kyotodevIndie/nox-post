@@ -79,4 +79,15 @@ export const bluesky: Provider = {
     if (!r.uri) throw new ProviderError('fatal', 'bluesky: resposta sem uri')
     return { status: 'published', remoteId: r.uri, remoteUrl: `https://bsky.app/profile/${channel.username ?? s.handle}/post/${r.uri.split('/').pop()}` }
   },
+
+  // Envio sem resposta: olha os últimos posts da conta (sem respostas) e procura o mesmo texto criado depois do início do envio.
+  async findPublished(channel, creds, post, since) {
+    if (!post.text) return null
+    const s = await sessionOf(creds)
+    const r = await pjson(`${String(creds.service)}/xrpc/app.bsky.feed.getAuthorFeed?actor=${encodeURIComponent(s.did)}&limit=10&filter=posts_no_replies`, {
+      headers: bearer(s.accessJwt), label: 'bluesky: conferir posts', retries: 1,
+    })
+    const hit = (r.feed ?? []).map((f: any) => f.post).find((p: any) => p?.record?.text === post.text && Date.parse(p.record.createdAt) >= since.getTime() && p.author?.did === s.did)
+    return hit ? { remoteId: hit.uri, remoteUrl: `https://bsky.app/profile/${channel.username ?? s.handle}/post/${String(hit.uri).split('/').pop()}` } : null
+  },
 }
