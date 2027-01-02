@@ -65,7 +65,7 @@ export const bluesky: Provider = {
     }
     const facets = linkFacets(post.text)
     const r = await pjson(`${service}/xrpc/com.atproto.repo.createRecord`, {
-      method: 'POST', headers: jsonBearer(s.accessJwt), label: 'bluesky: publicar',
+      method: 'POST', headers: jsonBearer(s.accessJwt), label: 'bluesky: publicar', publish: true,
       body: JSON.stringify({
         repo: s.did, collection: 'app.bsky.feed.post',
         record: {

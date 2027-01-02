@@ -31,7 +31,7 @@ export const devto: Provider = {
   async publish(_channel, creds, post) {
     const s = post.settings
     const a = await pjson(`${DEV}/articles`, {
-      method: 'POST', headers: devHeaders(creds.accessToken), label: 'devto: publicar',
+      method: 'POST', headers: devHeaders(creds.accessToken), label: 'devto: publicar', publish: true,
       body: JSON.stringify({
         article: {
           title: s.title, body_markdown: post.text, published: !s.draft, tags: tags(post, 4),
@@ -64,7 +64,7 @@ export const medium: Provider = {
   async publish(channel, creds, post) {
     const s = post.settings
     const { data } = await pjson(`${MEDIUM}/users/${channel.externalId}/posts`, {
-      method: 'POST', headers: jsonBearer(creds.accessToken), label: 'medium: publicar',
+      method: 'POST', headers: jsonBearer(creds.accessToken), label: 'medium: publicar', publish: true,
       body: JSON.stringify({
         title: s.title, contentFormat: 'markdown', content: `# ${s.title}\n\n${post.text}`, tags: tags(post, 5),
         publishStatus: s.draft ? 'draft' : 'public', ...(s.canonical_url && { canonicalUrl: s.canonical_url }),
@@ -76,9 +76,9 @@ export const medium: Provider = {
 
 // ---- Hashnode: credentials { token } (Configurações → Developer → Personal Access Token). Cada publicação
 // (blog) da conta vira um canal.
-async function gql(token: string, query: string, variables: Record<string, unknown> = {}) {
+async function gql(token: string, query: string, variables: Record<string, unknown> = {}, publish = false) {
   const r = await pjson('https://gql.hashnode.com', {
-    method: 'POST', headers: { Authorization: token, 'Content-Type': 'application/json' }, body: JSON.stringify({ query, variables }), label: 'hashnode',
+    method: 'POST', headers: { Authorization: token, 'Content-Type': 'application/json' }, body: JSON.stringify({ query, variables }), label: 'hashnode', publish,
   })
   if (r.errors?.length) {
     const unauth = r.errors.some((e: any) => e.extensions?.code === 'UNAUTHENTICATED')
@@ -114,10 +114,10 @@ export const hashnode: Provider = {
       ...(s.canonical_url && { originalArticleURL: s.canonical_url }),
     }
     if (s.draft) {
-      const d = await gql(creds.accessToken, 'mutation($input: CreateDraftInput!) { createDraft(input: $input) { draft { id } } }', { input })
+      const d = await gql(creds.accessToken, 'mutation($input: CreateDraftInput!) { createDraft(input: $input) { draft { id } } }', { input }, true)
       return { status: 'published', remoteId: d.createDraft.draft.id, remoteUrl: null }
     }
-    const d = await gql(creds.accessToken, 'mutation($input: PublishPostInput!) { publishPost(input: $input) { post { id url } } }', { input })
+    const d = await gql(creds.accessToken, 'mutation($input: PublishPostInput!) { publishPost(input: $input) { post { id url } } }', { input }, true)
     return { status: 'published', remoteId: d.publishPost.post.id, remoteUrl: d.publishPost.post.url ?? null }
   },
 }
@@ -160,7 +160,7 @@ export const wordpress: Provider = {
     }
     const s = post.settings
     const p = await pjson(`${base}/wp-json/wp/v2/posts`, {
-      method: 'POST', headers: { ...auth, 'Content-Type': 'application/json' }, label: 'wordpress: publicar',
+      method: 'POST', headers: { ...auth, 'Content-Type': 'application/json' }, label: 'wordpress: publicar', publish: true,
       body: JSON.stringify({
         title: s.title, content: post.text, status: s.draft ? 'draft' : (s.status ?? 'publish'),
         ...(featured && { featured_media: featured }), ...(s.excerpt && { excerpt: s.excerpt }),

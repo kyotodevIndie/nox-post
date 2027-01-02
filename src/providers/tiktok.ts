@@ -128,7 +128,7 @@ export const tiktok: Provider = {
     const count = size <= MAX_SINGLE_CHUNK ? 1 : Math.floor(size / CHUNK)
 
     const init = await pjson(`${API}/post/publish/video/init/`, {
-      method: 'POST', headers: json(token), classify, label: 'tiktok: iniciar post',
+      method: 'POST', headers: json(token), classify, label: 'tiktok: iniciar post', publish: true,
       body: JSON.stringify({
         post_info: {
           title: post.text.slice(0, 2200), privacy_level: privacy,

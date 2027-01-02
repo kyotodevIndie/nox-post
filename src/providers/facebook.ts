@@ -42,7 +42,7 @@ export const facebook: Provider = {
 
     if (post.media.length === 1 && isVideo(post.media[0])) {
       const v = await pjson(`${GRAPH}/${id}/videos?access_token=${token}&fields=id,permalink_url`, {
-        method: 'POST', headers: json, classify, label: 'facebook: enviar vídeo',
+        method: 'POST', headers: json, classify, label: 'facebook: enviar vídeo', publish: true,
         body: JSON.stringify({
           file_url: post.media[0].url, description: post.text, published: true,
           ...(post.settings.title ? { title: post.settings.title } : {}),
@@ -60,7 +60,7 @@ export const facebook: Provider = {
       photos.push({ media_fbid: p.id })
     }
     const feed = await pjson(`${GRAPH}/${id}/feed?access_token=${token}&fields=id,permalink_url`, {
-      method: 'POST', headers: json, classify, label: 'facebook: publicar',
+      method: 'POST', headers: json, classify, label: 'facebook: publicar', publish: true,
       body: JSON.stringify({
         message: post.text, published: true,
         ...(photos.length ? { attached_media: photos } : {}),

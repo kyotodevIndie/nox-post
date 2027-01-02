@@ -35,7 +35,7 @@ export const farcaster: Provider = {
 
   async publish(channel, creds, post) {
     const r = await pjson(`${API}/cast`, {
-      method: 'POST', headers: headers(creds.accessToken), label: 'farcaster: publicar',
+      method: 'POST', headers: headers(creds.accessToken), label: 'farcaster: publicar', publish: true,
       body: JSON.stringify({
         signer_uuid: creds.signerUuid, text: post.text, embeds: post.media.map((m) => ({ url: m.url })),
         ...(post.settings.channel && { channel_id: post.settings.channel }),

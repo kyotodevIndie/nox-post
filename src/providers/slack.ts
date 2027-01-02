@@ -45,7 +45,7 @@ export const slack: Provider = {
       ? [...(text ? [{ type: 'section', text: { type: 'mrkdwn', text } }] : []), ...images.map((m) => ({ type: 'image', image_url: m.url, alt_text: m.alt || 'imagem' }))]
       : undefined
     const res = await pfetch(String(creds.webhookUrl), {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, label: 'slack: publicar',
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, label: 'slack: publicar', publish: true,
       body: JSON.stringify({ text: text || 'imagem', ...(blocks && { blocks }) }),
       // Webhook removido ou canal arquivado: só reconectando.
       classify: (body) => /no_service|channel_is_archived|invalid_token|no_team/.test(body) ? { kind: 'reauth', message: 'webhook do Slack removido, reconecte o canal' } : undefined,

@@ -40,7 +40,7 @@ export const dribbble: Provider = {
     if (post.text) body.append('description', post.text)
     for (const t of post.settings.tags ?? []) body.append('tags[]', String(t))
     // 202 Accepted: o shot é processado em segundo plano e o id vem no Location.
-    const res = await pfetch(`${API}/shots`, { method: 'POST', headers: bearer(creds.accessToken), body, any2xx: true, label: 'dribbble: publicar' })
+    const res = await pfetch(`${API}/shots`, { method: 'POST', headers: bearer(creds.accessToken), body, any2xx: true, label: 'dribbble: publicar', publish: true })
     const id = res.headers.get('location')?.split('/').pop() ?? ''
     return { status: 'published', remoteId: id || `shot-${Date.now()}`, remoteUrl: id ? `https://dribbble.com/shots/${id}` : channel.username ? `https://dribbble.com/${channel.username}` : null }
   },

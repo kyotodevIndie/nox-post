@@ -10,9 +10,11 @@ export class AppError extends Error {
  * - reauth: token inválido/revogado. Tenta renovar uma vez; se não der, o canal vira needs_reauth.
  * - fatal: a rede recusou o conteúdo ou a chamada. O post falha com a mensagem.
  * - transient: a rede não respondeu direito (429/5xx depois das retentativas). O post falha, mas pode ser reenviado.
+ * - uncertain: o envio final de publicação ficou sem resposta (timeout, conexão caída). A rede pode ter publicado; o post falha
+ *   com aviso e ninguém reenvia sozinho.
  */
 export class ProviderError extends Error {
-  constructor(public kind: 'reauth' | 'fatal' | 'transient', message: string, public detail?: string) {
+  constructor(public kind: 'reauth' | 'fatal' | 'transient' | 'uncertain', message: string, public detail?: string) {
     super(message)
   }
 }

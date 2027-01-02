@@ -33,7 +33,7 @@ export const twitch: Provider = {
 
   async publish(channel, creds, post) {
     const { data: [m] } = await pjson(`${API}/chat/messages`, {
-      method: 'POST', headers: helix(creds.accessToken), label: 'twitch: enviar mensagem',
+      method: 'POST', headers: helix(creds.accessToken), label: 'twitch: enviar mensagem', publish: true,
       body: JSON.stringify({ broadcaster_id: channel.externalId, sender_id: channel.externalId, message: post.text }),
     })
     if (!m?.is_sent) throw new ProviderError('fatal', `twitch: mensagem barrada (${m?.drop_reason?.message ?? 'sem motivo'})`)

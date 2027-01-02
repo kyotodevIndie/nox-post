@@ -49,7 +49,7 @@ export const x: Provider = {
       ids.push(up.data?.id ?? up.media_id_string)
     }
     const { data } = await pjson(`${API}/tweets`, {
-      method: 'POST', headers: jsonBearer(creds.accessToken), classify, label: 'x: publicar',
+      method: 'POST', headers: jsonBearer(creds.accessToken), classify, label: 'x: publicar', publish: true,
       body: JSON.stringify({ text: post.text, ...(ids.length && { media: { media_ids: ids } }) }),
     })
     return { status: 'published', remoteId: data.id, remoteUrl: `https://x.com/${channel.username ?? 'i'}/status/${data.id}` }

@@ -53,7 +53,7 @@ export const lemmy: Provider = {
     })
     const url = post.settings.url ?? post.media[0]?.url
     const r = await pjson(`${instance}/api/v3/post`, {
-      method: 'POST', headers: jsonBearer(jwt), label: 'lemmy: publicar',
+      method: 'POST', headers: jsonBearer(jwt), label: 'lemmy: publicar', publish: true,
       body: JSON.stringify({
         name: String(post.settings.title), community_id: c.community_view.community.id,
         ...(post.text && { body: post.text }), ...(url && { url }), ...(post.settings.nsfw && { nsfw: true }),

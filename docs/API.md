@@ -250,7 +250,7 @@ Curtidas ocultas ou comentários desativados também vêm `null`.
 | `channel.connected` | `{ network, ref, channels: [canal] }` |
 | `channel.needs_reauth` | `{ channel, reason }` |
 | `post.published` | `{ post }` |
-| `post.failed` | `{ post, reason: fatal \| reauth \| transient \| internal, detail }` |
+| `post.failed` | `{ post, reason: fatal \| reauth \| transient \| uncertain \| internal, detail }`; `uncertain`: o envio final ficou sem resposta e a rede pode ter publicado (`error`: "Pode ter sido publicado. Confira na rede antes de reenviar."); o post não é reenviado sozinho |
 | `post.metrics` | `{ postId, externalRef, window: 1d \| 7d \| 30d, status: ok \| needs_scope \| unavailable, metrics, collectedAt }` |
 
 `post.metrics` sai uma vez por retrato coletado (veja Métricas na seção 4). `metrics` vem `null` quando `status` não é

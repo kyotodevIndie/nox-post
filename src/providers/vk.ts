@@ -18,7 +18,7 @@ const cfg: OAuthCfg = {
 
 /** A API do VK responde 200 com { error } e o código diz o que houve (5 = autorização). */
 async function api(method: string, token: string, params: Record<string, string> = {}) {
-  const r = await pjson(`https://api.vk.com/method/${method}`, { method: 'POST', body: form({ ...params, access_token: token, v: V }), label: `vk: ${method}` })
+  const r = await pjson(`https://api.vk.com/method/${method}`, { method: 'POST', body: form({ ...params, access_token: token, v: V }), label: `vk: ${method}`, publish: method === 'wall.post' })
   if (r.error) {
     const kind = r.error.error_code === 5 ? 'reauth' : r.error.error_code === 6 || r.error.error_code === 9 ? 'transient' : 'fatal'
     throw new ProviderError(kind, `vk: ${r.error.error_msg}`, JSON.stringify(r.error))

@@ -19,7 +19,7 @@ const classify: Classify = (body) => {
 
 const call = (path: string, token: string, params: Record<string, string> = {}, method = 'GET') => {
   const q = form({ ...params, access_token: token })
-  return pjson(method === 'GET' ? `${API}/${path}?${q}` : `${API}/${path}`, { method, ...(method !== 'GET' && { body: q }), classify, label: `threads: ${path.split('/').pop()}` })
+  return pjson(method === 'GET' ? `${API}/${path}?${q}` : `${API}/${path}`, { method, ...(method !== 'GET' && { body: q }), classify, label: `threads: ${path.split('/').pop()}`, publish: path.endsWith('/threads_publish') })
 }
 
 const longLived = async (tok: any) => {
