@@ -167,7 +167,15 @@ export const instagram: Provider = {
       let last = ''
       for (const id of p.containers) {
         if (published.includes(id)) continue
-        last = await mediaPublish(channel, token, id)
+        try {
+          last = await mediaPublish(channel, token, id)
+        } catch (e) {
+          if (!published.length || !(e instanceof ProviderError)) throw e
+          // Falha no meio: os stories já publicados não podem sair de novo. Erro passageiro: guarda o progresso e a próxima checagem
+          // continua só dos que faltam. Outro erro: o post falha, mas diz quantos já saíram (o reenvio do tenant precisa saber).
+          if (e.kind === 'transient') return { status: 'processing', pendingData: { ...p, published } }
+          throw new ProviderError(e.kind, `${e.message} (${published.length} de ${p.containers.length} stories já foram publicados; não reenvie os que já saíram)`, e.detail)
+        }
         published.push(id)
       }
       return { status: 'published', remoteId: last || p.containers.at(-1)!, remoteUrl: `https://www.instagram.com/stories/${channel.username ?? ''}` }

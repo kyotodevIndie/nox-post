@@ -137,6 +137,48 @@ describe('instagram', () => {
     expect(third).toEqual({ status: 'published', remoteId: 'MEDIA1', remoteUrl: 'https://instagram.com/p/xyz' })
   })
 
+  describe('stories com várias mídias: falha no meio', () => {
+    const pending = { postType: 'stories' as const, containers: ['S1', 'S2', 'S3'], message: '' }
+    const graph = (failOn: string, status: number) => {
+      const published: string[] = []
+      vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+        const id = /creation_id=(\w+)/.exec(url)?.[1]
+        if (url.includes('/1789/media_publish')) {
+          if (failOn && id === failOn) return res(status, { error: { message: 'x' } })
+          published.push(id!)
+          return res(200, { id: `M-${id}` })
+        }
+        if (url.includes('fields=status_code')) return res(200, { status_code: 'FINISHED' })
+        return res(404, 'inesperado')
+      }))
+      return published
+    }
+
+    it('erro passageiro no 2º: guarda o que já saiu e a checagem seguinte publica só os que faltam (sem repetir o 1º)', async () => {
+      const published = graph('S2', 503)
+      const first = await instagram.check!(channel, creds, pending)
+      expect(first).toMatchObject({ status: 'processing', pendingData: { published: ['S1'] } })
+      expect(published).toEqual(['S1'])
+      const again = graph('', 200)
+      const done = await instagram.check!(channel, creds, (first as any).pendingData)
+      expect(done).toMatchObject({ status: 'published' })
+      expect(again).toEqual(['S2', 'S3'])
+    })
+
+    it('erro definitivo no 3º: o post falha dizendo quantos stories já saíram', async () => {
+      const published = graph('S3', 400)
+      await expect(instagram.check!(channel, creds, pending)).rejects.toMatchObject({ kind: 'fatal', message: expect.stringContaining('2 de 3 stories já foram publicados') })
+      expect(published).toEqual(['S1', 'S2'])
+    })
+
+    it('erro no 1º (nada saiu): segue como antes, sem mensagem de progresso', async () => {
+      graph('S1', 400)
+      const e = await instagram.check!(channel, creds, pending).catch((x) => x)
+      expect(e).toBeInstanceOf(ProviderError)
+      expect(e.message).not.toContain('já foram publicados')
+    })
+  })
+
   it('container com ERROR vira falha com a mensagem traduzida', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => res(200, { status_code: 'ERROR', status: 'Error: 2207026' })))
     await expect(instagram.check!(channel, creds, { postType: 'single', containers: ['C1'], message: '' }))
