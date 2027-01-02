@@ -79,7 +79,7 @@ async function permalink(mediaId: string, token: string, channel: ChannelCtx): P
 
 async function mediaPublish(channel: ChannelCtx, token: string, creationId: string): Promise<string> {
   const r = await pjson(`${GRAPH}/${channel.externalId}/media_publish?creation_id=${creationId}&access_token=${token}`, {
-    method: 'POST', classify, label: 'instagram: publicar',
+    method: 'POST', classify, label: 'instagram: publicar', publish: true,
   })
   return r.id
 }

@@ -59,7 +59,7 @@ export const gmb: Provider = {
   async publish(channel, creds, post) {
     const { cta_type, cta_url } = post.settings
     const r = await pjson(`https://mybusiness.googleapis.com/v4/${channel.meta.account}/${channel.externalId}/localPosts`, {
-      method: 'POST', headers: jsonBearer(creds.accessToken), classify, label: 'gmb: publicar',
+      method: 'POST', headers: jsonBearer(creds.accessToken), classify, label: 'gmb: publicar', publish: true,
       body: JSON.stringify({
         languageCode: post.settings.language ?? 'pt-BR', summary: post.text, topicType: 'STANDARD',
         ...(post.media.length && { media: [{ mediaFormat: 'PHOTO', sourceUrl: post.media[0].url }] }),

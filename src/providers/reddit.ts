@@ -40,7 +40,7 @@ export const reddit: Provider = {
   async publish(_channel, creds, post) {
     const s = post.settings
     const r = await pjson(`${API}/api/submit`, {
-      method: 'POST', headers: bearer(creds.accessToken, UA), label: 'reddit: publicar',
+      method: 'POST', headers: bearer(creds.accessToken, UA), label: 'reddit: publicar', publish: true,
       body: form({
         api_type: 'json', sr: String(s.subreddit).replace(/^\/?r\//, ''), title: String(s.title), resubmit: 'true',
         ...(s.url ? { kind: 'link', url: String(s.url) } : { kind: 'self', text: post.text }),

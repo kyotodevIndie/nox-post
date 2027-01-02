@@ -34,7 +34,7 @@ export const discord: Provider = {
     const videos = post.media.filter(isVideo).map((m) => m.url)
     const embeds = post.media.filter((m) => !isVideo(m)).map((m) => ({ image: { url: m.url }, ...(m.alt && { description: m.alt }) }))
     const msg = await pjson(`${creds.accessToken}?wait=true`, {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, label: 'discord: publicar',
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, label: 'discord: publicar', publish: true,
       // Webhook apagado responde 404 (Unknown Webhook): só cadastrando de novo.
       classify: (body, status) => status === 404 ? { kind: 'reauth', message: 'webhook do Discord apagado, conecte de novo' } : undefined,
       body: JSON.stringify({

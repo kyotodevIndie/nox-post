@@ -31,7 +31,7 @@ export const kick: Provider = {
 
   async publish(channel, creds, post) {
     const { data } = await pjson(`${API}/chat`, {
-      method: 'POST', headers: jsonBearer(creds.accessToken), label: 'kick: enviar mensagem',
+      method: 'POST', headers: jsonBearer(creds.accessToken), label: 'kick: enviar mensagem', publish: true,
       body: JSON.stringify({ type: 'user', broadcaster_user_id: Number(channel.externalId), content: post.text }),
     })
     if (!data?.is_sent) throw new ProviderError('fatal', 'kick: a mensagem não foi enviada (chat fechado ou modo restrito)')

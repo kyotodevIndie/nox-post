@@ -128,7 +128,7 @@ async function createPost(token: string, p: Pending): Promise<PublishOutcome> {
     : p.mediaIds.length === 1 ? { content: { media: { id: p.mediaIds[0] } } }
     : { content: { multiImage: { images: p.mediaIds.map((id) => ({ id })) } } }
   const res = await pfetch('https://api.linkedin.com/rest/posts', {
-    method: 'POST', headers: rest(token, { 'Content-Type': 'application/json' }), classify, label: 'linkedin: publicar',
+    method: 'POST', headers: rest(token, { 'Content-Type': 'application/json' }), classify, label: 'linkedin: publicar', publish: true,
     body: JSON.stringify({
       author: p.author, commentary: fixText(p.message), visibility: 'PUBLIC',
       distribution: { feedDistribution: 'MAIN_FEED', targetEntities: [], thirdPartyDistributionChannels: [] },

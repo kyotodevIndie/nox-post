@@ -52,7 +52,7 @@ export const pinterest: Provider = {
       ? { source_type: 'image_url', url: first.url }
       : { source_type: 'multiple_image_urls', items: post.media.map((m) => ({ url: m.url, ...(s.link && { link: s.link }) })) }
     const pin = await pjson(`${API}/pins`, {
-      method: 'POST', headers: jsonBearer(creds.accessToken), label: 'pinterest: criar pin',
+      method: 'POST', headers: jsonBearer(creds.accessToken), label: 'pinterest: criar pin', publish: true,
       body: JSON.stringify({
         board_id: await boardId(creds.accessToken, String(s.board)), title: s.title, description: post.text, link: s.link,
         alt_text: first.alt, media_source,

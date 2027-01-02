@@ -39,7 +39,7 @@ export const tumblr: Provider = {
     ]
     const tags = Array.isArray(post.settings.tags) ? post.settings.tags.join(',') : post.settings.tags
     const { response } = await pjson(`${API}/blog/${channel.username}/posts`, {
-      method: 'POST', headers: jsonBearer(creds.accessToken), label: 'tumblr: publicar',
+      method: 'POST', headers: jsonBearer(creds.accessToken), label: 'tumblr: publicar', publish: true,
       body: JSON.stringify({ content, ...(tags && { tags }) }),
     })
     const id = String(response.id_string ?? response.id)

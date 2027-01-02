@@ -13,7 +13,7 @@ const classify: Classify = (body, status) => {
 
 async function bot(creds: Credentials, method: string, payload: Record<string, unknown>) {
   const r = await pjson(`https://api.telegram.org/bot${creds.accessToken}/${method}`, {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload), classify, label: `telegram: ${method}`,
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload), classify, label: `telegram: ${method}`, publish: /^send/.test(method),
   })
   if (!r.ok) throw new ProviderError('fatal', `telegram: ${r.description}`)
   return r.result
