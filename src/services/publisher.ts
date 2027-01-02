@@ -96,7 +96,11 @@ async function recoverUncertain(pool: Pool, log: Log, post: any, channel: any, e
   try {
     const since = new Date(new Date(post.started_at ?? Date.now()).getTime() - FIND_SLACK_MS)
     const found = await withCredentials(pool, channel, (creds) => provider.findPublished!(channelCtx(channel), creds, { text: post.text, media: post.media, settings: post.settings }, since))
-    return found ? { status: 'published', remoteId: found.remoteId, remoteUrl: found.remoteUrl } : null
+    if (!found) return null
+    // dois posts com o mesmo texto no mesmo canal: o que a rede achou já pode ser o outro post
+    const usado = await pool.query('SELECT 1 FROM posts WHERE channel_id = $1 AND remote_id = $2 AND id <> $3 LIMIT 1', [channel.id, found.remoteId, post.id])
+    if (usado.rowCount) return null
+    return { status: 'published', remoteId: found.remoteId, remoteUrl: found.remoteUrl }
   } catch (e) {
     log.warn({ err: e instanceof ProviderError ? { kind: e.kind, message: e.message } : e, post: post.id }, 'não consegui conferir se o post saiu')
     return null

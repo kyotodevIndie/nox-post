@@ -105,6 +105,19 @@ describe('publicação sem resposta da rede', () => {
     expect(st.publish).toBe(2) // não reenviou
   })
 
+  it('dois posts com o mesmo texto: o mesmo post da rede não vale para os dois; o segundo segue falha com o aviso', async () => {
+    st.publishError = new ProviderError('uncertain', 'Pode ter sido publicado. Confira na rede antes de reenviar.')
+    st.found = { remoteId: 'RN1', remoteUrl: 'https://rede.test/p/RN1' }
+    const a = (await post({ text: 'x' })).json().post.id
+    const b = (await post({ text: 'x' })).json().post.id
+    await rows(`UPDATE posts SET scheduled_at = now() - interval '1 minute' WHERE id = $1`, a)
+    await publishDue(pool as any, log, 1)
+    await publishDue(pool as any, log, 1)
+    expect((await rows(`SELECT status, remote_id FROM posts WHERE id = $1`, a))[0]).toEqual({ status: 'published', remote_id: 'RN1' })
+    expect((await rows(`SELECT status, remote_id, error FROM posts WHERE id = $1`, b))[0]).toEqual({ status: 'failed', remote_id: null, error: 'Pode ter sido publicado. Confira na rede antes de reenviar.' })
+    expect(st.publish).toBe(2)
+  })
+
   it('a consulta falhar não esconde o aviso: o post falha como uncertain', async () => {
     st.publishError = new ProviderError('uncertain', 'Pode ter sido publicado. Confira na rede antes de reenviar.')
     st.findError = new ProviderError('transient', 'rede fora do ar')
