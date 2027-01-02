@@ -69,4 +69,11 @@ export const facebook: Provider = {
     })
     return { status: 'published', remoteId: feed.id, remoteUrl: feed.permalink_url ?? null }
   },
+  // Envio sem resposta: olha os últimos posts da página e procura a mesma mensagem criada depois do início do envio.
+  async findPublished(channel, creds, post, since) {
+    if (!post.text) return null // só mídia ou link: não há texto para reconhecer o post
+    const r = await pjson(`${GRAPH}/${channel.externalId}/feed?fields=id,message,created_time,permalink_url&limit=5&access_token=${creds.accessToken}`, { classify, label: 'facebook: conferir posts', retries: 1 })
+    const hit = (r.data ?? []).find((p: any) => p.message === post.text && Date.parse(p.created_time) >= since.getTime())
+    return hit ? { remoteId: hit.id, remoteUrl: hit.permalink_url ?? null } : null
+  },
 }
